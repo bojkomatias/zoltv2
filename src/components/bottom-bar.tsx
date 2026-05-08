@@ -4,6 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 const NAV = [
   { key: 'D', label: 'Dashboard', to: '/' },
   { key: 'I', label: 'Import', to: '/import' },
+  { key: 'C', label: 'Create account', to: '/create' },
 ] as const
 
 export function BottomBar() {
@@ -17,6 +18,7 @@ export function BottomBar() {
       switch (e.key.toUpperCase()) {
         case 'D': navigate({ to: '/' }); break
         case 'I': navigate({ to: '/import' }); break
+        case 'C': navigate({ to: '/create' }); break
       }
     }
     window.addEventListener('keydown', onKey)
