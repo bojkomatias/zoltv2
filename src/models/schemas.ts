@@ -202,7 +202,7 @@ export const transactionSchema = z.object({
 export const transactionFilterSchema = z
   .object({
     accountId: z.number().int().positive().nullish(),
-    categoryId: z.number().int().positive().nullish(),
+    categoryIds: z.array(z.number().int().positive()).nullish(),
     type: transactionTypeSchema.nullish(),
     month: yearMonth.nullish(),
     dateFrom: isoDate.nullish(),
@@ -220,6 +220,13 @@ export const transactionFilterSchema = z
   .refine((f) => !(f.minAmount && f.maxAmount && f.minAmount > f.maxAmount), {
     message: 'minAmount must be less than maxAmount',
   })
+
+export const analyticsFilterSchema = z.object({
+  accountId: z.number().int().positive().nullish(),
+  categoryIds: z.array(z.number().int().positive()).nullish(),
+  dateFrom: isoDate.nullish(),
+  dateTo: isoDate.nullish(),
+})
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Budget
@@ -408,6 +415,7 @@ export type InsertCategory = z.infer<typeof insertCategorySchema>
 export type UpdateCategory = z.infer<typeof updateCategorySchema>
 export type Category = z.infer<typeof categorySchema>
 
+export type AnalyticsFilter = z.infer<typeof analyticsFilterSchema>
 export type TransactionType = z.infer<typeof transactionTypeSchema>
 export type InsertTransaction = z.infer<typeof insertTransactionSchema>
 export type UpdateTransaction = z.infer<typeof updateTransactionSchema>

@@ -16,12 +16,5 @@
   "routerOnly": false,
   "version": 1,
   "framework": "react",
-  "chosenAddOns": [
-    "eslint",
-    "nitro",
-    "table",
-    "compiler",
-    "drizzle",
-    "shadcn"
-  ]
+  "chosenAddOns": ["eslint", "nitro", "table", "compiler", "drizzle", "shadcn"]
 }

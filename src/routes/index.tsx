@@ -2,21 +2,38 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { getAccountsFn } from '#/server/accounts'
 import { getTransactionsFn } from '#/server/transactions'
+import { getCategoriesFn } from '#/server/categories'
+import { DateRangePicker } from '#/components/ui/date-range-picker'
+import { CategoryMultiSelect } from '#/components/ui/category-multiselect'
+import { AnalyticsPanel } from '#/components/analytics-panel'
 
 const PAGE_SIZE = 50
 
+const today = () => new Date().toISOString().slice(0, 10)
+const monthStart = () => new Date().toISOString().slice(0, 7) + '-01'
+
 export const Route = createFileRoute('/')({
-  loader: () => getAccountsFn(),
+  loader: async () => {
+    const [accounts, categories] = await Promise.all([getAccountsFn(), getCategoriesFn()])
+    return { accounts, categories }
+  },
   component: Dashboard,
 })
 
 type Account = Awaited<ReturnType<typeof getAccountsFn>>[number]
+type Category = Awaited<ReturnType<typeof getCategoriesFn>>[number]
 type Tx = Awaited<ReturnType<typeof getTransactionsFn>>[number]
 
 function Dashboard() {
-  const accounts = Route.useLoaderData()
-  const [selectedId, setSelectedId] = useState<number | null>(
-    accounts[0]?.id ?? null,
+  const { accounts, categories } = Route.useLoaderData()
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [dateFrom, setDateFrom] = useState(monthStart)
+  const [dateTo, setDateTo] = useState(today)
+  const [categoryIds, setCategoryIds] = useState<number[]>([])
+
+  const totalNet = accounts.reduce(
+    (sum, a) => sum + (a.type === 'credit' ? -a.balance : a.balance),
+    0,
   )
 
   return (
@@ -43,6 +60,33 @@ function Dashboard() {
           <p className="text-xs text-[#444]">no accounts yet</p>
         ) : (
           <div className="space-y-px">
+            {/* all-accounts row */}
+            <button
+              onClick={() => setSelectedId(null)}
+              className={`flex w-full items-center gap-3 border px-3 py-2.5 text-left transition-colors ${
+                selectedId === null
+                  ? 'border-[#2a2a2a] bg-[#0d0d0d]'
+                  : 'border-transparent hover:border-[#1e1e1e] hover:bg-[#0a0a0a]'
+              }`}
+            >
+              <span className="text-base leading-none">🏦</span>
+              <div className="min-w-0 flex-1">
+                <p className={`truncate text-xs ${selectedId === null ? 'text-emerald-400' : 'text-[#d4d4d4]'}`}>
+                  All accounts
+                </p>
+                <p className="text-[10px] text-[#555]">{accounts.length} account{accounts.length !== 1 ? 's' : ''}</p>
+              </div>
+              <p
+                className="shrink-0 text-xs tabular-nums"
+                style={{ color: totalNet < 0 ? '#f87171' : '#34d399' }}
+              >
+                {totalNet < 0 ? '-' : ''}
+                {Math.abs(totalNet).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </p>
+            </button>
+
+            <div className="my-1 border-t border-[#1a1a1a]" />
+
             {accounts.map((acc) => (
               <AccountRow
                 key={acc.id}
@@ -51,35 +95,25 @@ function Dashboard() {
                 onClick={() => setSelectedId(acc.id)}
               />
             ))}
-
-            <div className="mt-4 border-t border-[#1a1a1a] pt-3">
-              <div className="flex justify-between text-xs text-[#555]">
-                <span>{accounts.length} account{accounts.length !== 1 ? 's' : ''}</span>
-                <span className="tabular-nums text-[#888]">
-                  net&nbsp;
-                  {accounts
-                    .reduce((sum, a) => sum + (a.type === 'credit' ? -a.balance : a.balance), 0)
-                    .toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
           </div>
         )}
       </div>
 
       {/* ── transactions panel ── */}
       <div className="flex-1 overflow-hidden">
-        {selectedId !== null ? (
-          <TransactionPanel
-            key={selectedId}
-            accountId={selectedId}
-            account={accounts.find((a) => a.id === selectedId)!}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <p className="text-xs text-[#333]">select an account</p>
-          </div>
-        )}
+        <TransactionPanel
+          key={`${selectedId ?? 'all'}-${dateFrom}-${dateTo}-${categoryIds.join(',')}`}
+          accountId={selectedId}
+          account={selectedId !== null ? accounts.find((a) => a.id === selectedId) ?? null : null}
+          accounts={accounts}
+          categories={categories}
+          categoryIds={categoryIds}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
+          onCategoryIdsChange={setCategoryIds}
+        />
       </div>
     </div>
   )
@@ -87,15 +121,7 @@ function Dashboard() {
 
 // ── account row ───────────────────────────────────────────────────────────────
 
-function AccountRow({
-  acc,
-  selected,
-  onClick,
-}: {
-  acc: Account
-  selected: boolean
-  onClick: () => void
-}) {
+function AccountRow({ acc, selected, onClick }: { acc: Account; selected: boolean; onClick: () => void }) {
   return (
     <button
       onClick={onClick}
@@ -107,9 +133,7 @@ function AccountRow({
     >
       <span className="text-base leading-none">{acc.icon}</span>
       <div className="min-w-0 flex-1">
-        <p className={`truncate text-xs ${selected ? 'text-emerald-400' : 'text-[#d4d4d4]'}`}>
-          {acc.name}
-        </p>
+        <p className={`truncate text-xs ${selected ? 'text-emerald-400' : 'text-[#d4d4d4]'}`}>{acc.name}</p>
         <p className="text-[10px] text-[#555]">{acc.type}</p>
       </div>
       <p
@@ -117,18 +141,37 @@ function AccountRow({
         style={{ color: acc.balance < 0 ? '#f87171' : '#34d399' }}
       >
         {acc.balance < 0 ? '-' : ''}
-        {Math.abs(acc.balance).toLocaleString('en', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}
+        {Math.abs(acc.balance).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </p>
     </button>
   )
 }
 
-// ── transaction panel with infinite scroll ────────────────────────────────────
+// ── transaction panel ─────────────────────────────────────────────────────────
 
-function TransactionPanel({ accountId, account }: { accountId: number; account: Account }) {
+function TransactionPanel({
+  accountId,
+  account,
+  accounts,
+  categories,
+  categoryIds,
+  dateFrom,
+  dateTo,
+  onDateFromChange,
+  onDateToChange,
+  onCategoryIdsChange,
+}: {
+  accountId: number | null
+  account: Account | null
+  accounts: Account[]
+  categories: Category[]
+  categoryIds: number[]
+  dateFrom: string
+  dateTo: string
+  onDateFromChange: (d: string) => void
+  onDateToChange: (d: string) => void
+  onCategoryIdsChange: (ids: number[]) => void
+}) {
   const [rows, setRows] = useState<Tx[]>([])
   const [offset, setOffset] = useState(0)
   const [hasMore, setHasMore] = useState(true)
@@ -140,7 +183,14 @@ function TransactionPanel({ accountId, account }: { accountId: number; account: 
     setLoading(true)
     try {
       const page = await getTransactionsFn({
-        data: { accountId, limit: PAGE_SIZE, offset },
+        data: {
+          accountId: accountId ?? undefined,
+          categoryIds: categoryIds.length > 0 ? categoryIds : undefined,
+          dateFrom,
+          dateTo,
+          limit: PAGE_SIZE,
+          offset,
+        },
       })
       setRows((prev) => [...prev, ...page])
       setOffset((o) => o + page.length)
@@ -148,9 +198,8 @@ function TransactionPanel({ accountId, account }: { accountId: number; account: 
     } finally {
       setLoading(false)
     }
-  }, [accountId, offset, loading, hasMore])
+  }, [accountId, categoryIds, dateFrom, dateTo, offset, loading, hasMore])
 
-  // Intersection observer for infinite scroll
   useEffect(() => {
     const el = sentinelRef.current
     if (!el) return
@@ -162,42 +211,65 @@ function TransactionPanel({ accountId, account }: { accountId: number; account: 
     return () => obs.disconnect()
   }, [loadMore])
 
-  // Initial load — runs once on mount; loadMore excluded intentionally (stable on first render)
   const loadMoreRef = useRef(loadMore)
   loadMoreRef.current = loadMore
   useEffect(() => { loadMoreRef.current() }, [])
 
+  const title = account ? `${account.icon} ${account.name}` : 'All accounts'
+
   return (
     <div className="flex h-full flex-col">
-      <div className="shrink-0 px-6 py-8">
-        <p className="mb-1 text-xs tracking-widest text-emerald-500/70">TRANSACTIONS</p>
-        <h2 className="text-xl font-bold text-[#d4d4d4]">
-          {account.icon} {account.name}
-        </h2>
+      {/* ── header ── */}
+      <div className="shrink-0 border-b border-[#1a1a1a] px-6 py-5">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="mb-1 text-xs tracking-widest text-emerald-500/70">TRANSACTIONS</p>
+            <h2 className="text-xl font-bold text-[#d4d4d4]">{title}</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <CategoryMultiSelect
+              categories={categories}
+              selected={categoryIds}
+              onChange={onCategoryIdsChange}
+            />
+            <DateRangePicker
+              from={dateFrom}
+              to={dateTo}
+              onFromChange={onDateFromChange}
+              onToChange={onDateToChange}
+            />
+          </div>
+        </div>
       </div>
 
+      {/* ── analytics ── */}
+      <AnalyticsPanel
+        accountId={accountId}
+        categoryIds={categoryIds}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+      />
+
+      {/* ── rows ── */}
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-      {rows.length === 0 && !loading ? (
-        <p className="text-xs text-[#444]">no transactions yet</p>
-      ) : (
-        <div className="space-y-px">
-          {rows.map((tx) => (
-            <TxRow key={tx.id} tx={tx} accountId={accountId} />
-          ))}
-        </div>
-      )}
+        {rows.length === 0 && !loading ? (
+          <p className="mt-6 text-xs text-[#444]">no transactions</p>
+        ) : (
+          <div className="space-y-px">
+            {rows.map((tx) => (
+              <TxRow key={tx.id} tx={tx} accountId={accountId} accounts={accounts} />
+            ))}
+          </div>
+        )}
 
-      {/* sentinel — observed for infinite scroll trigger */}
-      <div ref={sentinelRef} className="h-8" />
+        <div ref={sentinelRef} className="h-8" />
 
-      {loading && (
-        <p className="py-4 text-center text-xs text-[#444]">loading…</p>
-      )}
-      {!hasMore && rows.length > 0 && (
-        <p className="py-4 text-center text-xs text-[#333]">
-          {rows.length} transaction{rows.length !== 1 ? 's' : ''}
-        </p>
-      )}
+        {loading && <p className="py-4 text-center text-xs text-[#444]">loading…</p>}
+        {!hasMore && rows.length > 0 && (
+          <p className="py-4 text-center text-xs text-[#333]">
+            {rows.length} transaction{rows.length !== 1 ? 's' : ''}
+          </p>
+        )}
       </div>
     </div>
   )
@@ -205,19 +277,35 @@ function TransactionPanel({ accountId, account }: { accountId: number; account: 
 
 // ── transaction row ───────────────────────────────────────────────────────────
 
-function TxRow({ tx, accountId }: { tx: Tx; accountId: number }) {
-  const isExpense = tx.fromAccountId === accountId
-  const signed = isExpense ? -tx.amount : tx.amount
+function TxRow({ tx, accountId, accounts }: { tx: Tx; accountId: number | null; accounts: Account[] }) {
+  let signed: number
+  if (accountId !== null) {
+    signed = tx.fromAccountId === accountId ? -tx.amount : tx.amount
+  } else {
+    signed = tx.type === 'expense' ? -tx.amount : tx.type === 'income' ? tx.amount : 0
+  }
+
+  const fromName = accounts.find((a) => a.id === tx.fromAccountId)?.name
+  const toName = accounts.find((a) => a.id === tx.toAccountId)?.name
+  const accountLabel = accountId === null
+    ? tx.type === 'transfer'
+      ? `${fromName ?? '?'} → ${toName ?? '?'}`
+      : (fromName ?? toName ?? '—')
+    : null
 
   return (
     <div className="flex items-center gap-3 border border-transparent px-3 py-2 hover:border-[#1e1e1e] hover:bg-[#0d0d0d]">
       <p className="w-20 shrink-0 text-xs tabular-nums text-[#555]">{tx.date}</p>
 
-      <p className="w-48 shrink-0 truncate text-xs text-[#d4d4d4]">{tx.description}</p>
+      <p className="w-40 shrink-0 truncate text-xs text-[#d4d4d4]">{tx.description}</p>
 
-      <p className="w-36 shrink-0 truncate text-xs text-[#444]">
+      <p className="w-32 shrink-0 truncate text-xs text-[#444]">
         {tx.categoryName ? `${tx.categoryIcon} ${tx.categoryName}` : '—'}
       </p>
+
+      {accountLabel && (
+        <p className="w-32 shrink-0 truncate text-[10px] text-[#333]">{accountLabel}</p>
+      )}
 
       <div className="flex-1" />
 
@@ -228,14 +316,13 @@ function TxRow({ tx, accountId }: { tx: Tx; accountId: number }) {
       <p className="w-16 shrink-0 text-right text-[10px] text-[#444]">{tx.type}</p>
 
       <p
-        className="shrink-0 text-xs tabular-nums"
-        style={{ color: signed < 0 ? '#f87171' : '#34d399' }}
+        className="w-24 shrink-0 text-right text-xs tabular-nums"
+        style={{
+          color: tx.type === 'transfer' ? '#555' : signed < 0 ? '#f87171' : '#34d399',
+        }}
       >
-        {signed < 0 ? '-' : '+'}
-        {Math.abs(signed).toLocaleString('en', {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}
+        {tx.type === 'transfer' ? '↔ ' : signed < 0 ? '-' : '+'}
+        {Math.abs(tx.amount).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </p>
     </div>
   )

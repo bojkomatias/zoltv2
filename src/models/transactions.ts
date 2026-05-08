@@ -1,4 +1,4 @@
-import { eq, and, or, gte, lte, like, sql, desc } from 'drizzle-orm'
+import { eq, and, or, gte, lte, like, sql, desc, inArray } from 'drizzle-orm'
 import { transactions, accounts, categories } from '../db/schema.ts'
 import type { Db } from '../db/index.ts'
 import {
@@ -10,6 +10,7 @@ import type {
   TransactionFilter,
   MonthlySummary,
   CategorySpend,
+  AnalyticsFilter,
 } from './schemas.ts'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -71,8 +72,8 @@ export const getTransactions = (
       )!,
     )
   }
-  if (filter.categoryId)
-    conditions.push(eq(transactions.categoryId, filter.categoryId))
+  if (filter.categoryIds?.length)
+    conditions.push(inArray(transactions.categoryId, filter.categoryIds))
   if (filter.type) conditions.push(eq(transactions.type, filter.type))
   if (filter.month) {
     conditions.push(
@@ -207,3 +208,104 @@ export const getTopMerchants = (
       LIMIT ${limit}
     `,
   )
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Analytics  (summary + time-series + category breakdown for a filter set)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface AnalyticsSummary {
+  income: number
+  expense: number
+  net: number
+  txCount: number
+}
+
+export interface TimeSeriesPoint {
+  period: string
+  income: number
+  expense: number
+}
+
+export interface CategoryBreakdown {
+  categoryId: number
+  categoryName: string
+  categoryIcon: string
+  categoryColor: string
+  total: number
+  pct: number
+}
+
+const buildAnalyticsWhere = (f: AnalyticsFilter) => {
+  const parts: ReturnType<typeof sql>[] = []
+  if (f.accountId)
+    parts.push(sql`(${transactions.fromAccountId} = ${f.accountId} OR ${transactions.toAccountId} = ${f.accountId})`)
+  if (f.categoryIds?.length)
+    parts.push(sql`${transactions.categoryId} IN (${sql.join(f.categoryIds.map((id) => sql`${id}`), sql`, `)})`)
+  if (f.dateFrom) parts.push(sql`${transactions.date} >= ${f.dateFrom}`)
+  if (f.dateTo) parts.push(sql`${transactions.date} <= ${f.dateTo}`)
+  return parts.length
+    ? sql`WHERE ${sql.join(parts, sql` AND `)}`
+    : sql``
+}
+
+export const getAnalyticsSummary = (db: Db, f: AnalyticsFilter): AnalyticsSummary => {
+  const where = buildAnalyticsWhere(f)
+  const rows = db.all<{ income: number; expense: number; count: number }>(sql`
+    SELECT
+      COALESCE(SUM(CASE WHEN type = 'income'  THEN amount ELSE 0 END), 0) AS income,
+      COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense,
+      COUNT(*) AS count
+    FROM ${transactions}
+    ${where}
+  `)
+  const r = rows[0] ?? { income: 0, expense: 0, count: 0 }
+  return { income: r.income, expense: r.expense, net: r.income - r.expense, txCount: r.count }
+}
+
+export const getAnalyticsTimeSeries = (db: Db, f: AnalyticsFilter): TimeSeriesPoint[] => {
+  const days =
+    f.dateFrom && f.dateTo
+      ? Math.round((Date.parse(f.dateTo) - Date.parse(f.dateFrom)) / 86_400_000)
+      : 30
+  const fmt = days <= 31 ? '%Y-%m-%d' : days <= 180 ? '%Y-%W' : '%Y-%m'
+  const where = buildAnalyticsWhere(f)
+  return db.all<TimeSeriesPoint>(sql`
+    SELECT
+      strftime(${fmt}, date)                                          AS period,
+      COALESCE(SUM(CASE WHEN type = 'income'  THEN amount ELSE 0 END), 0) AS income,
+      COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS expense
+    FROM ${transactions}
+    ${where}
+    GROUP BY period
+    ORDER BY period ASC
+  `)
+}
+
+export const getAnalyticsCategoryBreakdown = (db: Db, f: AnalyticsFilter): CategoryBreakdown[] => {
+  // category filter applies to which categories to include, not restrict to
+  const parts: ReturnType<typeof sql>[] = [sql`t.type = 'expense'`]
+  if (f.accountId)
+    parts.push(sql`(t.from_account_id = ${f.accountId} OR t.to_account_id = ${f.accountId})`)
+  if (f.categoryIds?.length)
+    parts.push(sql`t.category_id IN (${sql.join(f.categoryIds.map((id) => sql`${id}`), sql`, `)})`)
+  if (f.dateFrom) parts.push(sql`t.date >= ${f.dateFrom}`)
+  if (f.dateTo) parts.push(sql`t.date <= ${f.dateTo}`)
+  const where = sql`WHERE ${sql.join(parts, sql` AND `)}`
+
+  const rows = db.all<Omit<CategoryBreakdown, 'pct'>>(sql`
+    SELECT
+      c.id    AS categoryId,
+      c.name  AS categoryName,
+      c.icon  AS categoryIcon,
+      c.color AS categoryColor,
+      SUM(t.amount) AS total
+    FROM ${transactions} t
+    JOIN ${categories} c ON c.id = t.category_id
+    ${where}
+    GROUP BY c.id
+    ORDER BY total DESC
+    LIMIT 10
+  `)
+  const grand = rows.reduce((s, r) => s + r.total, 0) || 1
+  return rows.map((r) => ({ ...r, pct: Math.round((r.total / grand) * 100) }))
+}

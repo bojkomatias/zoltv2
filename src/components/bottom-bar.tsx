@@ -16,9 +16,15 @@ export function BottomBar() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
       if (e.metaKey || e.ctrlKey || e.altKey) return
       switch (e.key.toUpperCase()) {
-        case 'D': navigate({ to: '/' }); break
-        case 'I': navigate({ to: '/import' }); break
-        case 'C': navigate({ to: '/create' }); break
+        case 'D':
+          navigate({ to: '/' })
+          break
+        case 'I':
+          navigate({ to: '/import' })
+          break
+        case 'C':
+          navigate({ to: '/create' })
+          break
       }
     }
     window.addEventListener('keydown', onKey)
@@ -27,7 +33,9 @@ export function BottomBar() {
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 flex h-9 items-center border-t border-[#1e1e1e] bg-[#0a0a0a] px-4 font-mono text-xs select-none">
-      <span className="mr-6 font-bold tracking-widest text-emerald-400">ZOLT</span>
+      <span className="mr-6 font-bold tracking-widest text-emerald-400">
+        ZOLT
+      </span>
       <div className="flex gap-5">
         {NAV.map(({ key, label, to }) => (
           <Link

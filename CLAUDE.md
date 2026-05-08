@@ -13,9 +13,11 @@
 ## Rules
 
 ### Do only what asked
+
 No extra refactors, no new abstractions, no cleanup beyond task scope. Three similar lines beats premature helper.
 
 ### SOLID
+
 - **S** — one reason to change per file/function
 - **O** — extend via new files, not mutating existing logic
 - **L** — subtypes honor parent contracts
@@ -23,12 +25,15 @@ No extra refactors, no new abstractions, no cleanup beyond task scope. Three sim
 - **D** — depend on abstractions; inject db/config, don't import globals mid-component
 
 ### Tools — use them
+
 Read before editing. Parallel tool calls when independent. Never `cat`/`echo` when Read/Write exist.
 
 ### Comments
+
 Write none by default. One line only when WHY is non-obvious.
 
 ### No defensive code
+
 No error handling for impossible paths. Validate only at system boundaries (user input, external API). Trust framework guarantees.
 
 ## File Conventions
@@ -47,6 +52,7 @@ src/
 ## Patterns
 
 ### Server function
+
 ```ts
 import { createServerFn } from '@tanstack/react-start'
 import { db } from '#/db'
@@ -57,6 +63,7 @@ export const getTodos = createServerFn().handler(async () => {
 ```
 
 ### Route with loader
+
 ```ts
 export const Route = createFileRoute('/todos')({
   loader: () => getTodos(),
@@ -65,6 +72,7 @@ export const Route = createFileRoute('/todos')({
 ```
 
 ### DB schema
+
 ```ts
 import { sqliteTable, integer, text } from 'drizzle-orm/sqlite-core'
 import { sql } from 'drizzle-orm'
@@ -72,13 +80,16 @@ import { sql } from 'drizzle-orm'
 export const things = sqliteTable('things', {
   id: integer({ mode: 'number' }).primaryKey({ autoIncrement: true }),
   name: text().notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp' }).default(sql`(unixepoch())`),
+  createdAt: integer('created_at', { mode: 'timestamp' }).default(
+    sql`(unixepoch())`,
+  ),
 })
 ```
 
 After schema change: `npm run db:generate && npm run db:migrate`
 
 ### shadcn/ui
+
 Use existing components from `src/components/ui/`. Add new via `npx shadcn add <component>`. Don't hand-roll what shadcn provides.
 
 ## Commands

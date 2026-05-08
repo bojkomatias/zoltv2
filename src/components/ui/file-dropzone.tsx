@@ -8,7 +8,11 @@ interface FileDropzoneProps {
   className?: string
 }
 
-export function FileDropzone({ accept, onFiles, className }: FileDropzoneProps) {
+export function FileDropzone({
+  accept,
+  onFiles,
+  className,
+}: FileDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const [selected, setSelected] = useState<File[]>([])
@@ -23,7 +27,10 @@ export function FileDropzone({ accept, onFiles, className }: FileDropzoneProps) 
   return (
     <div
       onClick={() => inputRef.current?.click()}
-      onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragging(true)
+      }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => {
         e.preventDefault()
@@ -57,7 +64,9 @@ export function FileDropzone({ accept, onFiles, className }: FileDropzoneProps) 
       {selected.length > 0 ? (
         <div className="text-center">
           <p className="text-sm text-[#d4d4d4]">
-            {selected.length === 1 ? selected[0].name : `${selected.length} files selected`}
+            {selected.length === 1
+              ? selected[0].name
+              : `${selected.length} files selected`}
           </p>
           <p className="mt-1 text-xs text-[#555]">click to change</p>
         </div>
@@ -65,7 +74,9 @@ export function FileDropzone({ accept, onFiles, className }: FileDropzoneProps) 
         <div className="text-center">
           <p className="text-sm text-[#888]">
             drop files or{' '}
-            <span className="text-emerald-500 underline decoration-emerald-500/30">browse</span>
+            <span className="text-emerald-500 underline decoration-emerald-500/30">
+              browse
+            </span>
           </p>
           <p className="mt-1 text-xs text-[#444]">pdf · doc · txt · md</p>
         </div>

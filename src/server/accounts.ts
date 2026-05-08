@@ -9,7 +9,10 @@ export const createAccountFn = createServerFn({ method: 'POST' })
     try {
       return createAccount(getDb(), data)
     } catch (err) {
-      if (err instanceof Error && err.message.includes('UNIQUE constraint failed: accounts.name')) {
+      if (
+        err instanceof Error &&
+        err.message.includes('UNIQUE constraint failed: accounts.name')
+      ) {
         throw new Error(`Account named "${data.name}" already exists`)
       }
       throw err

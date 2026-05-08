@@ -1,5 +1,11 @@
 import { createServerFn } from '@tanstack/react-start'
-import { parseCsvContent, saveImportProfile, updateImportProfile, deleteImportProfile, getAllImportProfiles } from '#/services/importer'
+import {
+  parseCsvContent,
+  saveImportProfile,
+  updateImportProfile,
+  deleteImportProfile,
+  getAllImportProfiles,
+} from '#/services/importer'
 import { insertImportProfileSchema, importBatchSchema } from '#/models/schemas'
 import { z } from 'zod'
 import { importTransactions } from '#/services/transactions'
@@ -15,7 +21,10 @@ function autoDetectDelimiter(line: string): string {
   let bestCount = 0
   for (const d of candidates) {
     const count = line.split(d).length - 1
-    if (count > bestCount) { bestCount = count; best = d }
+    if (count > bestCount) {
+      bestCount = count
+      best = d
+    }
   }
   return best
 }
@@ -67,7 +76,12 @@ export const saveImportProfileFn = createServerFn({ method: 'POST' })
   .handler(({ data }) => saveImportProfile(getDb(), data))
 
 export const updateImportProfileFn = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ id: z.number().int().positive(), profile: insertImportProfileSchema }))
+  .inputValidator(
+    z.object({
+      id: z.number().int().positive(),
+      profile: insertImportProfileSchema,
+    }),
+  )
   .handler(({ data }) => updateImportProfile(getDb(), data.id, data.profile))
 
 export const deleteImportProfileFn = createServerFn({ method: 'POST' })

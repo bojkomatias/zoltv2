@@ -32,9 +32,10 @@ function CreateAccount() {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
-  const set = (field: keyof typeof DEFAULTS) => (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-  ) => setForm((f) => ({ ...f, [field]: e.target.value }))
+  const set =
+    (field: keyof typeof DEFAULTS) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setForm((f) => ({ ...f, [field]: e.target.value }))
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -64,7 +65,9 @@ function CreateAccount() {
   return (
     <div className="flex min-h-svh flex-col items-center justify-center pb-9 font-mono">
       <div className="w-full max-w-md px-4">
-        <p className="mb-1 text-xs tracking-widest text-emerald-500/70">ACCOUNTS</p>
+        <p className="mb-1 text-xs tracking-widest text-emerald-500/70">
+          ACCOUNTS
+        </p>
         <h1 className="mb-6 text-2xl font-bold text-[#d4d4d4]">New account</h1>
 
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -87,7 +90,10 @@ function CreateAccount() {
             <Select
               value={form.type}
               onValueChange={(v) =>
-                setForm((f) => ({ ...f, type: v as (typeof ACCOUNT_TYPES)[number] }))
+                setForm((f) => ({
+                  ...f,
+                  type: v as (typeof ACCOUNT_TYPES)[number],
+                }))
               }
             >
               <SelectTrigger className="border-[#2a2a2a] bg-[#0d0d0d] text-[#d4d4d4] focus:ring-emerald-500/40">
@@ -95,7 +101,11 @@ function CreateAccount() {
               </SelectTrigger>
               <SelectContent className="border-[#2a2a2a] bg-[#0d0d0d] font-mono text-[#d4d4d4]">
                 {ACCOUNT_TYPES.map((t) => (
-                  <SelectItem key={t} value={t} className="focus:bg-[#1a1a1a] focus:text-emerald-400">
+                  <SelectItem
+                    key={t}
+                    value={t}
+                    className="focus:bg-[#1a1a1a] focus:text-emerald-400"
+                  >
                     {t}
                   </SelectItem>
                 ))}
@@ -161,7 +171,9 @@ function CreateAccount() {
 
           {/* Notes */}
           <div className="space-y-1.5">
-            <Label className="text-xs text-[#888]">Notes <span className="text-[#444]">(optional)</span></Label>
+            <Label className="text-xs text-[#888]">
+              Notes <span className="text-[#444]">(optional)</span>
+            </Label>
             <Textarea
               value={form.notes}
               onChange={set('notes')}
@@ -172,9 +184,7 @@ function CreateAccount() {
             />
           </div>
 
-          {error && (
-            <p className="text-xs text-red-400">{error}</p>
-          )}
+          {error && <p className="text-xs text-red-400">{error}</p>}
 
           <div className="flex gap-3 pt-1">
             <Button
