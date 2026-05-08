@@ -1,0 +1,313 @@
+import { readFileSync } from 'node:fs'
+import { eq } from 'drizzle-orm'
+import { importProfiles } from '../db/schema.ts'
+import type { Db } from '../db/index.ts'
+import {
+  insertImportProfileSchema,
+  importRowSchema,
+} from '../models/schemas.ts'
+import type { InsertImportProfile, ImportRow } from '../models/schemas.ts'
+import { importTransactions } from './transactions.ts'
+import type { ImportResult } from './transactions.ts'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CSV field splitter — handles quoted fields containing the delimiter
+// ─────────────────────────────────────────────────────────────────────────────
+
+const splitCsvLine = (line: string, delimiter: string): string[] => {
+  const fields: string[] = []
+  let current = ''
+  let inQuotes = false
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    const next = line[i + 1]
+
+    if (!ch) continue
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        current += '"'
+        i++
+      } else if (ch === '"') {
+        inQuotes = false
+      } else {
+        current += ch
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true
+      } else if (ch === delimiter) {
+        fields.push(current.trim())
+        current = ''
+      } else {
+        current += ch
+      }
+    }
+  }
+
+  fields.push(current.trim())
+  return fields
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Date parser
+// ─────────────────────────────────────────────────────────────────────────────
+
+const pad = (s: string) => s.padStart(2, '0')
+
+const parseDate = (raw: string, fmt: string) => {
+  const s = raw
+    .split(' ')[0]
+    ?.trim()
+    .replace(/^["']|["']$/g, '')
+
+  switch (fmt) {
+    case 'yyyy-MM-dd':
+      return s
+    case 'dd/MM/yyyy': {
+      const [d, m, y] = s.split('/')
+      return `${y}-${pad(m)}-${pad(d)}`
+    }
+    case 'MM/dd/yyyy': {
+      const [m, d, y] = s.split('/')
+      return `${y}-${pad(m)}-${pad(d)}`
+    }
+    case 'dd-MM-yyyy': {
+      const [d, m, y] = s.split('-')
+      return `${y}-${pad(m)}-${pad(d)}`
+    }
+    case 'dd.MM.yyyy': {
+      const [d, m, y] = s.split('.')
+      return `${y}-${pad(m)}-${pad(d)}`
+    }
+    case 'yyyyMMdd':
+      return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`
+  }
+
+  const d = new Date(s)
+  if (isNaN(d.getTime()))
+    throw new Error(`Cannot parse date "${raw}" with format "${fmt}"`)
+  return d.toISOString().split('T')[0]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Amount parser
+// ─────────────────────────────────────────────────────────────────────────────
+
+const parseAmount = (raw: string): number => {
+  const stripped = raw.trim().replace(/[€$£¥\s]/g, '')
+
+  // Determine which character is the decimal separator by finding the last
+  // occurrence of either `.` or `,`. Examples:
+  //   "2,900.23"  → last sep is `.` → remove `,` → "2900.23"
+  //   "2.900,23"  → last sep is `,` → remove `.` → "2900,23" → "2900.23"
+  //   "2,90"      → only `,` → treat as decimal → "2.90"
+  //   "2.90"      → only `.` → already correct
+  const lastComma = stripped.lastIndexOf(',')
+  const lastDot = stripped.lastIndexOf('.')
+
+  let normalized: string
+  if (lastComma !== -1 && lastDot !== -1) {
+    // Both present — whichever comes last is the decimal separator
+    if (lastDot > lastComma) {
+      normalized = stripped.replace(/,/g, '')
+    } else {
+      normalized = stripped.replace(/\./g, '').replace(',', '.')
+    }
+  } else {
+    // Only one (or neither) — comma, if present, is the decimal separator
+    normalized = stripped.replace(',', '.')
+  }
+
+  const n = parseFloat(normalized)
+  if (isNaN(n)) throw new Error(`Cannot parse amount "${raw}"`)
+  return Math.round(n * 1_000_000) / 1_000_000
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ParseError {
+  line: number
+  raw: string
+  message: string
+}
+
+export interface CsvParseResult {
+  rows: ImportRow[]
+  errors: ParseError[]
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// parseCsv — file → ImportRow[]
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const parseCsv = (
+  filePath: string,
+  profile: InsertImportProfile,
+): CsvParseResult => {
+  const p = insertImportProfileSchema.parse(profile)
+
+  const raw = readFileSync(filePath, 'utf-8')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+
+  const lines = raw.split('\n').filter((l) => l.trim().length > 0)
+
+  if (lines.length <= p.skipRows) return { rows: [], errors: [] }
+
+  const headerLine = lines[p.skipRows]
+  if (!headerLine) return { rows: [], errors: [] }
+
+  const header = splitCsvLine(headerLine, p.delimiter).map((h) =>
+    h
+      .replace(/^["']|["']$/g, '')
+      .toLowerCase()
+      .trim(),
+  )
+
+  const idxOf = (col: string): number =>
+    header.indexOf(col.toLowerCase().trim())
+
+  const dateIdx = idxOf(p.colDate)
+  const amtIdx = idxOf(p.colAmount)
+  const descIdx = idxOf(p.colDescription)
+  const typeIdx = p.colType ? idxOf(p.colType) : -1
+  const statusIdx = p.colStatus ? idxOf(p.colStatus) : -1
+  const excludedStatuses = p.statusExcludeValues
+    ? p.statusExcludeValues
+        .split(',')
+        .map((s) => s.toLowerCase().trim())
+        .filter(Boolean)
+    : []
+
+  if (dateIdx === -1 || amtIdx === -1 || descIdx === -1) {
+    throw new Error(
+      `Column mapping failed.\n` +
+        `  Detected headers : ${header.map((h) => `"${h}"`).join(', ')}\n` +
+        `  Looking for      : date="${p.colDate}", amount="${p.colAmount}", description="${p.colDescription}"`,
+    )
+  }
+
+  const rows: ImportRow[] = []
+  const errors: ParseError[] = []
+
+  for (let i = p.skipRows + 1; i < lines.length; i++) {
+    const rawLine = lines[i]
+    if (!rawLine) continue
+
+    const cols = splitCsvLine(rawLine, p.delimiter)
+
+    if (cols.length <= Math.max(dateIdx, amtIdx, descIdx)) continue
+
+    if (statusIdx !== -1 && excludedStatuses.length > 0) {
+      const rawStatus = cols[statusIdx]?.toLowerCase().trim() ?? ''
+      if (excludedStatuses.includes(rawStatus)) continue
+    }
+
+    const rawDate = cols[dateIdx]
+    const rawAmt = cols[amtIdx]
+    const rawDesc = cols[descIdx]
+
+    if (!rawDate || !rawAmt || !rawDesc) {
+      errors.push({
+        line: i + 1,
+        raw: rawLine,
+        message: 'Missing required column value',
+      })
+      continue
+    }
+
+    try {
+      let amount = parseAmount(rawAmt)
+
+      if (p.colType && typeIdx !== -1) {
+        const rawType = cols[typeIdx]?.toLowerCase().trim() ?? ''
+        const expenseVal = (p.typeExpenseValue ?? 'expense')
+          .toLowerCase()
+          .trim()
+        amount = rawType === expenseVal ? -Math.abs(amount) : Math.abs(amount)
+      } else if (p.amountNegate) {
+        if (amount > 0) amount = -amount
+      }
+      if (amount === 0) continue
+
+      const parsed = importRowSchema.parse({
+        date: parseDate(rawDate, p.dateFormat),
+        amount,
+        description: rawDesc,
+      })
+
+      rows.push(parsed)
+    } catch (err) {
+      errors.push({ line: i + 1, raw: rawLine, message: String(err) })
+    }
+  }
+
+  return { rows, errors }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// importCsv — full pipeline: parse → persist → unified result
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CsvImportResult extends ImportResult {
+  parseErrors: ParseError[]
+}
+
+export const importCsv = (
+  db: Db,
+  filePath: string,
+  accountId: number,
+  profile: InsertImportProfile,
+): CsvImportResult => {
+  const { rows, errors: parseErrors } = parseCsv(filePath, profile)
+
+  if (rows.length === 0) {
+    return { imported: 0, skipped: 0, failed: 0, errors: [], parseErrors }
+  }
+
+  const result = importTransactions(db, { rows, accountId })
+  return { ...result, parseErrors }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Import profile CRUD
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const saveImportProfile = (db: Db, input: InsertImportProfile) => {
+  const data = insertImportProfileSchema.parse(input)
+  return db
+    .insert(importProfiles)
+    .values(data)
+    .onConflictDoUpdate({
+      target: importProfiles.name,
+      set: {
+        colDate: data.colDate,
+        colAmount: data.colAmount,
+        colDescription: data.colDescription,
+        dateFormat: data.dateFormat,
+        delimiter: data.delimiter,
+        skipRows: data.skipRows,
+        amountNegate: data.amountNegate,
+        colType: data.colType,
+        typeExpenseValue: data.typeExpenseValue,
+        colStatus: data.colStatus,
+        statusExcludeValues: data.statusExcludeValues,
+      },
+    })
+    .returning()
+    .get()
+}
+
+export const getAllImportProfiles = (db: Db) =>
+  db.select().from(importProfiles).orderBy(importProfiles.name).all()
+
+export const getImportProfileByName = (db: Db, name: string) =>
+  db.select().from(importProfiles).where(eq(importProfiles.name, name)).get()
+
+export const deleteImportProfile = (db: Db, id: number) =>
+  db.delete(importProfiles).where(eq(importProfiles.id, id)).returning().get()

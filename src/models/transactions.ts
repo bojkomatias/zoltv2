@@ -1,0 +1,206 @@
+import { eq, and, or, gte, lte, like, sql, desc } from 'drizzle-orm'
+import { transactions, accounts, categories } from '../db/schema.ts'
+import type { Db } from '../db/index.ts'
+import {
+  transactionFilterSchema,
+  monthlySummarySchema,
+  categorySpendSchema,
+} from './schemas.ts'
+import type {
+  TransactionFilter,
+  MonthlySummary,
+  CategorySpend,
+} from './schemas.ts'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Rich join result used by the TUI
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const txColumns = {
+  id: transactions.id,
+  date: transactions.date,
+  amount: transactions.amount,
+  description: transactions.description,
+  fromAccountId: transactions.fromAccountId,
+  toAccountId: transactions.toAccountId,
+  categoryId: transactions.categoryId,
+  type: transactions.type,
+  isRecurring: transactions.isRecurring,
+  recurringRule: transactions.recurringRule,
+  tags: transactions.tags,
+  note: transactions.note,
+  importedHash: transactions.importedHash,
+  createdAt: transactions.createdAt,
+  // joined
+  categoryName: categories.name,
+  categoryIcon: categories.icon,
+  categoryColor: categories.color,
+  fromAccountName: sql<string>`fa.name`.as('from_account_name'),
+  toAccountName: sql<string>`ta.name`.as('to_account_name'),
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Queries
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const getTransactions = (
+  db: Db,
+  rawFilter: Partial<TransactionFilter> = {},
+) => {
+  const filter = transactionFilterSchema.parse(rawFilter)
+  const from = db
+    .select(txColumns)
+    .from(transactions)
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .leftJoin(
+      sql`${accounts} AS fa`,
+      sql`fa.id = ${transactions.fromAccountId}`,
+    )
+    .leftJoin(sql`${accounts} AS ta`, sql`ta.id = ${transactions.toAccountId}`)
+
+  const conditions = []
+
+  if (filter.accountId) {
+    conditions.push(
+      or(
+        eq(transactions.fromAccountId, filter.accountId),
+        eq(transactions.toAccountId, filter.accountId),
+      )!,
+    )
+  }
+  if (filter.categoryId)
+    conditions.push(eq(transactions.categoryId, filter.categoryId))
+  if (filter.type) conditions.push(eq(transactions.type, filter.type))
+  if (filter.month) {
+    conditions.push(
+      sql`strftime('%Y-%m', ${transactions.date}) = ${filter.month}`,
+    )
+  }
+  if (filter.dateFrom) conditions.push(gte(transactions.date, filter.dateFrom))
+  if (filter.dateTo) conditions.push(lte(transactions.date, filter.dateTo))
+  if (filter.search) {
+    conditions.push(like(transactions.description, `%${filter.search}%`))
+  }
+  if (filter.minAmount)
+    conditions.push(gte(transactions.amount, filter.minAmount))
+  if (filter.maxAmount)
+    conditions.push(lte(transactions.amount, filter.maxAmount))
+
+  return from
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(desc(transactions.date), desc(transactions.id))
+    .limit(filter.limit)
+    .offset(filter.offset)
+    .all()
+}
+
+export const getTransactionById = (db: Db, id: number) =>
+  db
+    .select(txColumns)
+    .from(transactions)
+    .leftJoin(categories, eq(categories.id, transactions.categoryId))
+    .leftJoin(
+      sql`${accounts} AS fa`,
+      sql`fa.id = ${transactions.fromAccountId}`,
+    )
+    .leftJoin(sql`${accounts} AS ta`, sql`ta.id = ${transactions.toAccountId}`)
+    .where(eq(transactions.id, id))
+    .get()
+
+// Raw row — needed by the transaction service for balance reversal
+export const getRawTransaction = (db: Db, id: number) =>
+  db.select().from(transactions).where(eq(transactions.id, id)).get()
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Analytics
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const getMonthlySummaries = (
+  db: Db,
+  months = 12,
+  accountId?: number,
+): MonthlySummary[] => {
+  const accountFilter = accountId
+    ? sql`AND (${transactions.fromAccountId} = ${accountId} OR ${transactions.toAccountId} = ${accountId})`
+    : sql``
+
+  const rows = db.all<{
+    month: string
+    income: number
+    expense: number
+    net: number
+  }>(
+    sql`
+      SELECT
+        strftime('%Y-%m', date)                                          AS month,
+        SUM(CASE WHEN type = 'income'  THEN amount ELSE 0 END)          AS income,
+        SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END)          AS expense,
+        SUM(CASE WHEN type = 'income'  THEN  amount
+                 WHEN type = 'expense' THEN -amount ELSE 0 END)         AS net
+      FROM ${transactions}
+      WHERE date >= date('now', ${`-${months} months`}) ${accountFilter}
+      GROUP BY month
+      ORDER BY month DESC
+    `,
+  )
+
+  return rows.map((r) => monthlySummarySchema.parse(r))
+}
+
+export const getCategorySpend = (
+  db: Db,
+  month: string,
+  accountId?: number,
+): CategorySpend[] => {
+  const accountFilter = accountId
+    ? sql`AND ${transactions.fromAccountId} = ${accountId}`
+    : sql``
+
+  const rows = db.all<{
+    categoryId: number
+    categoryName: string
+    categoryIcon: string
+    categoryColor: string
+    total: number
+    count: number
+  }>(
+    sql`
+      SELECT
+        c.id    AS categoryId,
+        c.name  AS categoryName,
+        c.icon  AS categoryIcon,
+        c.color AS categoryColor,
+        SUM(t.amount) AS total,
+        COUNT(*)      AS count
+      FROM ${transactions} t
+      JOIN ${categories} c ON c.id = t.category_id
+      WHERE strftime('%Y-%m', t.date) = ${month}
+        AND t.type = 'expense'
+        ${accountFilter}
+      GROUP BY c.id
+      ORDER BY total DESC
+    `,
+  )
+
+  const grandTotal = rows.reduce((s, r) => s + r.total, 0) || 1
+
+  return rows.map((r) =>
+    categorySpendSchema.parse({ ...r, pct: (r.total / grandTotal) * 100 }),
+  )
+}
+
+export const getTopMerchants = (
+  db: Db,
+  month: string,
+  limit = 10,
+): Array<{ description: string; total: number; count: number }> =>
+  db.all(
+    sql`
+      SELECT description, SUM(amount) AS total, COUNT(*) AS count
+      FROM ${transactions}
+      WHERE strftime('%Y-%m', date) = ${month} AND type = 'expense'
+      GROUP BY description
+      ORDER BY total DESC
+      LIMIT ${limit}
+    `,
+  )
