@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm'
-import { transactions } from '../db/schema.ts'
+import { eq, inArray } from 'drizzle-orm'
+import { transactions, categories } from '../db/schema.ts'
 import { adjustBalance } from '../models/accounts.ts'
 import { getRawTransaction } from '../models/transactions.ts'
 import { autoCategorize } from './categorizer.ts'
@@ -98,34 +98,63 @@ const toDecimalStr = (n: number): string => {
   return n.toFixed(20).replace(/\.?0+$/, '')
 }
 
+const buildImportHash = (row: ImportBatch['rows'][number], accountId: number): string => {
+  const key = row.rawTimestamp
+    ? `${row.rawTimestamp}|${toDecimalStr(row.amount)}|${row.description}|${accountId}`
+    : `${row.date}|${toDecimalStr(row.amount)}|${row.description}|${accountId}`
+  return createHash('sha256').update(key).digest('hex')
+}
+
+export const checkDuplicates = (
+  db: Db,
+  rows: ImportBatch['rows'],
+  accountId: number,
+): number[] => {
+  const hashes = rows.map((row) => buildImportHash(row, accountId))
+  const existing = new Set(
+    db
+      .select({ hash: transactions.importedHash })
+      .from(transactions)
+      .where(inArray(transactions.importedHash, hashes))
+      .all()
+      .map((r) => r.hash),
+  )
+  return hashes.reduce<number[]>((acc, h, i) => {
+    if (existing.has(h)) acc.push(i)
+    return acc
+  }, [])
+}
+
 export interface ImportResult {
   imported: number
   skipped: number
   failed: number
   errors: Array<{ row: number; message: string }>
+  skippedRows: ImportBatch['rows']
 }
 
 export const importTransactions = (
   db: Db,
   input: ImportBatch,
 ): ImportResult => {
-  const { rows, accountId } = importBatchSchema.parse(input)
+  const { rows, accountId, forceImport } = importBatchSchema.parse(input)
   const result: ImportResult = {
     imported: 0,
     skipped: 0,
     failed: 0,
     errors: [],
+    skippedRows: [],
   }
+
+  // Build category name → id map once for the whole batch
+  const allCategories = db.select({ id: categories.id, name: categories.name }).from(categories).all()
+  const categoryByName = new Map(allCategories.map((c) => [c.name.toLowerCase(), c.id]))
 
   return db.transaction((tx) => {
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i]
 
-      const hash = createHash('sha256')
-        .update(
-          `${row.date}|${toDecimalStr(row.amount)}|${row.description}|${accountId}`,
-        )
-        .digest('hex')
+      const hash = buildImportHash(row, accountId)
 
       const alreadyExists = tx
         .select({ id: transactions.id })
@@ -134,14 +163,21 @@ export const importTransactions = (
         .get()
 
       if (alreadyExists) {
-        result.skipped++
-        continue
+        if (!forceImport) {
+          result.skipped++
+          result.skippedRows.push(row)
+          continue
+        }
+        // forceImport: insert without hash so unique constraint is not violated
       }
 
       try {
         const type = row.amount < 0 ? ('expense' as const) : ('income' as const)
         const amount = Math.abs(row.amount)
-        const catId = autoCategorize(db, row.description) ?? undefined
+        const catId =
+          (row.categoryName ? categoryByName.get(row.categoryName.toLowerCase()) : undefined)
+          ?? autoCategorize(db, row.description)
+          ?? undefined
 
         const created = tx
           .insert(transactions)
@@ -155,7 +191,10 @@ export const importTransactions = (
             type,
             isRecurring: false,
             tags: [],
-            importedHash: hash,
+            importedHash: alreadyExists ? null : hash,
+            originalAmount: row.originalAmount ?? undefined,
+            originalCurrency: row.originalCurrency ?? undefined,
+            bankStatus: row.bankStatus ?? undefined,
           })
           .returning()
           .get()

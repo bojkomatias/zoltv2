@@ -30,6 +30,9 @@ export const txColumns = {
   tags: transactions.tags,
   note: transactions.note,
   importedHash: transactions.importedHash,
+  originalAmount: transactions.originalAmount,
+  originalCurrency: transactions.originalCurrency,
+  bankStatus: transactions.bankStatus,
   createdAt: transactions.createdAt,
   // joined
   categoryName: categories.name,

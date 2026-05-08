@@ -100,6 +100,9 @@ export const transactions = sqliteTable(
       .default(sql`('[]')`),
     note: text('note'),
     importedHash: text('imported_hash').unique(), // SHA-256 for dedup
+    originalAmount: real('original_amount'),
+    originalCurrency: text('original_currency'),
+    bankStatus: text('bank_status'), // raw status string from CSV (e.g. "cleared", "pending")
     createdAt: text('created_at')
       .notNull()
       .default(sql`(datetime('now'))`),
@@ -163,7 +166,7 @@ export const categorizationRules = sqliteTable(
 
 export const importProfiles = sqliteTable('import_profiles', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  name: text('name').notNull().unique(),
+  accountId: integer('account_id').notNull().unique().references(() => accounts.id, { onDelete: 'cascade' }),
   colDate: text('col_date').notNull().default('date'),
   colAmount: text('col_amount').notNull().default('amount'),
   colDescription: text('col_description').notNull().default('description'),
@@ -175,8 +178,13 @@ export const importProfiles = sqliteTable('import_profiles', {
     .default(false),
   colType: text('col_type'),
   typeExpenseValue: text('type_expense_value'),
+  typeExcludeValues: text('type_exclude_values'), // comma-sep type values to skip entirely
   colStatus: text('col_status'),
-  statusExcludeValues: text('status_exclude_values'), // comma-separated, e.g. "pending,cancelled"
+  statusExcludeValues: text('status_exclude_values'), // comma-separated values to skip entirely
+  statusIncludeValues: text('status_include_values'), // if set, only import rows matching these
+  colOriginalAmount: text('col_original_amount'),
+  colOriginalCurrency: text('col_original_currency'),
+  colCategory: text('col_category'),
 })
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -211,5 +211,4 @@ export const seed = async () => {
   )
 }
 
-// Allow direct execution: bun src/db/seed.ts
-if (import.meta.main) await seed()
+await seed()

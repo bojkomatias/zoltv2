@@ -34,10 +34,7 @@ const hexColor = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a valid hex color (#RRGGBB)')
 
-const currency = z
-  .string()
-  .length(3, 'Currency must be a 3-letter ISO code')
-  .toUpperCase()
+const currency = z.string().toUpperCase()
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Account
@@ -115,6 +112,9 @@ export const insertTransactionSchema = z
       recurringRule: recurringRuleSchema.nullish(),
       tags: z.array(z.string().max(32)).max(10).default([]),
       note: z.string().max(1000).trim().nullish(),
+      originalAmount: z.number().nullish(),
+      originalCurrency: currency.nullish(),
+      bankStatus: z.string().max(64).trim().nullish(),
     }),
 
     // ── income: money arrives into an account ────────────────────────────────
@@ -130,6 +130,9 @@ export const insertTransactionSchema = z
       recurringRule: recurringRuleSchema.nullish(),
       tags: z.array(z.string().max(32)).max(10).default([]),
       note: z.string().max(1000).trim().nullish(),
+      originalAmount: z.number().nullish(),
+      originalCurrency: currency.nullish(),
+      bankStatus: z.string().max(64).trim().nullish(),
     }),
 
     // ── transfer: money moves between accounts ───────────────────────────────
@@ -145,6 +148,9 @@ export const insertTransactionSchema = z
       recurringRule: recurringRuleSchema.nullish(),
       tags: z.array(z.string().max(32)).max(10).default([]),
       note: z.string().max(1000).trim().nullish(),
+      originalAmount: z.number().nullish(),
+      originalCurrency: currency.nullish(),
+      bankStatus: z.string().max(64).trim().nullish(),
     }),
   ])
   // Cross-field: transfer accounts must differ
@@ -183,6 +189,9 @@ export const transactionSchema = z.object({
   tags: z.array(z.string()),
   note: z.string().nullish(),
   importedHash: z.string().nullish(),
+  originalAmount: z.number().nullish(),
+  originalCurrency: z.string().nullish(),
+  bankStatus: z.string().nullish(),
   createdAt: z.string(),
 })
 
@@ -253,23 +262,23 @@ const checkRegex = (r: { isRegex: boolean; pattern: string }): boolean => {
   }
 }
 
-export const insertRuleSchema = ruleBase.refine(
-  (r) => checkRegex(r),
-  { message: 'Pattern is not a valid regular expression', path: ['pattern'] },
-)
+export const insertRuleSchema = ruleBase.refine((r) => checkRegex(r), {
+  message: 'Pattern is not a valid regular expression',
+  path: ['pattern'],
+})
 
 export const ruleSchema = ruleBase
   .extend({ id: z.number().int().positive() })
-  .refine(
-    (r) => checkRegex(r),
-    { message: 'Pattern is not a valid regular expression', path: ['pattern'] },
-  )
+  .refine((r) => checkRegex(r), {
+    message: 'Pattern is not a valid regular expression',
+    path: ['pattern'],
+  })
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Import profile
 // ─────────────────────────────────────────────────────────────────────────────
 
-const knownDateFormats = [
+export const knownDateFormats = [
   'yyyy-MM-dd',
   'dd/MM/yyyy',
   'MM/dd/yyyy',
@@ -279,7 +288,7 @@ const knownDateFormats = [
 ] as const
 
 export const insertImportProfileSchema = z.object({
-  name: z.string().min(1).max(64).trim(),
+  accountId: z.number().int().positive(),
   colDate: z.string().min(1).max(64).trim(),
   colAmount: z.string().min(1).max(64).trim(),
   colDescription: z.string().min(1).max(64).trim(),
@@ -290,8 +299,13 @@ export const insertImportProfileSchema = z.object({
   amountNegate: z.boolean().default(false),
   colType: z.string().max(64).trim().nullish(),
   typeExpenseValue: z.string().max(64).trim().nullish(),
+  typeExcludeValues: z.string().max(256).trim().nullish(), // comma-sep type values to skip
   colStatus: z.string().max(64).trim().nullish(),
-  statusExcludeValues: z.string().max(256).trim().nullish(), // comma-separated
+  statusExcludeValues: z.string().max(256).trim().nullish(), // comma-sep values to skip entirely
+  statusIncludeValues: z.string().max(256).trim().nullish(), // if set, only import matching rows
+  colOriginalAmount: z.string().max(64).trim().nullish(),
+  colOriginalCurrency: z.string().max(64).trim().nullish(),
+  colCategory: z.string().max(64).trim().nullish(),
 })
 
 export const importProfileSchema = insertImportProfileSchema.extend({
@@ -306,12 +320,18 @@ export const importRowSchema = z.object({
   date: isoDate,
   amount: z.number(), // may be negative; sign determines type
   description: z.string().min(1).max(255).trim(),
+  originalAmount: z.number().nullish(),
+  originalCurrency: z.string().toUpperCase().nullish(),
+  bankStatus: z.string().max(64).trim().nullish(),
+  categoryName: z.string().max(128).trim().nullish(),
+  rawTimestamp: z.string().max(64).nullish(), // full raw date string for dedup hashing
 })
 
 export const importBatchSchema = z.object({
   rows: z.array(importRowSchema).min(1).max(5000),
   accountId: z.number().int().positive(),
   profileId: z.number().int().positive().nullish(),
+  forceImport: z.boolean().default(false),
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
