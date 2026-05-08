@@ -52,7 +52,9 @@ export const editTransaction = (
 ) => {
   const parsed = updateTransactionSchema.parse(input)
   const data = Object.fromEntries(
-    (Object.entries(parsed) as [string, unknown][]).filter(([, v]) => v !== undefined),
+    (Object.entries(parsed) as [string, unknown][]).filter(
+      ([, v]) => v !== undefined,
+    ),
   ) as Partial<typeof transactions.$inferInsert>
 
   if (Object.keys(data).length === 0) return null
@@ -98,7 +100,10 @@ const toDecimalStr = (n: number): string => {
   return n.toFixed(20).replace(/\.?0+$/, '')
 }
 
-const buildImportHash = (row: ImportBatch['rows'][number], accountId: number): string => {
+const buildImportHash = (
+  row: ImportBatch['rows'][number],
+  accountId: number,
+): string => {
   const key = row.rawTimestamp
     ? `${row.rawTimestamp}|${toDecimalStr(row.amount)}|${row.description}|${accountId}`
     : `${row.date}|${toDecimalStr(row.amount)}|${row.description}|${accountId}`
@@ -147,8 +152,13 @@ export const importTransactions = (
   }
 
   // Build category name → id map once for the whole batch
-  const allCategories = db.select({ id: categories.id, name: categories.name }).from(categories).all()
-  const categoryByName = new Map(allCategories.map((c) => [c.name.toLowerCase(), c.id]))
+  const allCategories = db
+    .select({ id: categories.id, name: categories.name })
+    .from(categories)
+    .all()
+  const categoryByName = new Map(
+    allCategories.map((c) => [c.name.toLowerCase(), c.id]),
+  )
 
   return db.transaction((tx) => {
     for (let i = 0; i < rows.length; i++) {
@@ -175,9 +185,11 @@ export const importTransactions = (
         const type = row.amount < 0 ? ('expense' as const) : ('income' as const)
         const amount = Math.abs(row.amount)
         const catId =
-          (row.categoryName ? categoryByName.get(row.categoryName.toLowerCase()) : undefined)
-          ?? autoCategorize(db, row.description)
-          ?? undefined
+          (row.categoryName
+            ? categoryByName.get(row.categoryName.toLowerCase())
+            : undefined) ??
+          autoCategorize(db, row.description) ??
+          undefined
 
         const created = tx
           .insert(transactions)

@@ -100,10 +100,15 @@ function ImportPage() {
   const [deleting, setDeleting] = useState(false)
 
   // account selection + import state
-  const [accountId, setAccountId] = useState<number | null>(accounts[0]?.id ?? null)
+  const [accountId, setAccountId] = useState<number | null>(
+    accounts[0]?.id ?? null,
+  )
   const [importing, setImporting] = useState(false)
   const [importResult, setImportResult] = useState<{
-    imported: number; skipped: number; failed: number; skippedRows: ImportRow[]
+    imported: number
+    skipped: number
+    failed: number
+    skippedRows: ImportRow[]
   } | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const [skippedCollapsed, setSkippedCollapsed] = useState(true)
@@ -114,7 +119,9 @@ function ImportPage() {
   const [previewing, setPreviewing] = useState(false)
 
   // duplicate check state
-  const [duplicateIndices, setDuplicateIndices] = useState<Set<number>>(new Set())
+  const [duplicateIndices, setDuplicateIndices] = useState<Set<number>>(
+    new Set(),
+  )
   // selectedIndices = rows queued for import (checked). duplicates start unchecked.
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set())
   const [checking, setChecking] = useState(false)
@@ -136,11 +143,19 @@ function ImportPage() {
         if (!cancelled) {
           const dups = new Set(indices)
           setDuplicateIndices(dups)
-          setSelectedIndices(new Set(preview.allRows.map((_, i) => i).filter((i) => !dups.has(i))))
+          setSelectedIndices(
+            new Set(
+              preview.allRows.map((_, i) => i).filter((i) => !dups.has(i)),
+            ),
+          )
         }
       })
-      .finally(() => { if (!cancelled) setChecking(false) })
-    return () => { cancelled = true }
+      .finally(() => {
+        if (!cancelled) setChecking(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [preview, accountId])
 
   function toggleRow(idx: number) {
@@ -157,11 +172,19 @@ function ImportPage() {
     setSelectedIndices(new Set(preview.allRows.map((_, i) => i)))
   }
 
-  function selectNone() { setSelectedIndices(new Set()) }
+  function selectNone() {
+    setSelectedIndices(new Set())
+  }
 
   function selectNonDuplicates() {
     if (!preview) return
-    setSelectedIndices(new Set(preview.allRows.map((_, i) => i).filter((i) => !duplicateIndices.has(i))))
+    setSelectedIndices(
+      new Set(
+        preview.allRows
+          .map((_, i) => i)
+          .filter((i) => !duplicateIndices.has(i)),
+      ),
+    )
   }
 
   // ── helpers ──────────────────────────────────────────────────────────────
@@ -170,7 +193,9 @@ function ImportPage() {
     setPreviewing(true)
     setPreviewError(null)
     try {
-      const result = await previewCsvFn({ data: { content: fileContent, profile } })
+      const result = await previewCsvFn({
+        data: { content: fileContent, profile },
+      })
       setPreview(result)
     } catch (err) {
       setPreviewError(err instanceof Error ? err.message : 'Parse failed')
@@ -194,7 +219,9 @@ function ImportPage() {
     try {
       const text = await file.text()
       setContent(text)
-      const { headers: h, delimiter } = await detectCsvFn({ data: { content: text } })
+      const { headers: h, delimiter } = await detectCsvFn({
+        data: { content: text },
+      })
       setHeaders(h)
       setForm((f) => ({ ...f, delimiter }))
       if (mode === 'existing' && selectedId !== null) {
@@ -216,7 +243,8 @@ function ImportPage() {
     const p = profiles.find((pr) => pr.id === id)
     if (p) {
       setAccountId(p.accountId)
-      if (content) await runPreview(content, p as unknown as InsertImportProfile)
+      if (content)
+        await runPreview(content, p as unknown as InsertImportProfile)
     }
   }
 
@@ -256,12 +284,16 @@ function ImportPage() {
   // ── delete profile ────────────────────────────────────────────────────────
 
   async function handleDeleteProfile(id: number) {
-    if (confirmDeleteId !== id) { setConfirmDeleteId(id); return }
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id)
+      return
+    }
     setDeleting(true)
     try {
       await deleteImportProfileFn({ data: { id } })
       setProfiles((prev) => prev.filter((p) => p.id !== id))
-      if (selectedId === id) setSelectedId(profiles.find((p) => p.id !== id)?.id ?? null)
+      if (selectedId === id)
+        setSelectedId(profiles.find((p) => p.id !== id)?.id ?? null)
       setConfirmDeleteId(null)
     } finally {
       setDeleting(false)
@@ -274,18 +306,24 @@ function ImportPage() {
     setSaveError(null)
     setSaving(true)
     try {
-      const saved = editingId !== null
-        ? await updateImportProfileFn({ data: { id: editingId, profile: form } })
-        : await saveImportProfileFn({ data: form })
+      const saved =
+        editingId !== null
+          ? await updateImportProfileFn({
+              data: { id: editingId, profile: form },
+            })
+          : await saveImportProfileFn({ data: form })
       setProfiles((prev) => {
         const idx = prev.findIndex((p) => p.id === saved.id)
-        return idx >= 0 ? prev.map((p) => (p.id === saved.id ? saved : p)) : [...prev, saved]
+        return idx >= 0
+          ? prev.map((p) => (p.id === saved.id ? saved : p))
+          : [...prev, saved]
       })
       setEditingId(null)
       setSelectedId(saved.id)
       setAccountId(saved.accountId)
       setMode('existing')
-      if (content) await runPreview(content, saved as unknown as InsertImportProfile)
+      if (content)
+        await runPreview(content, saved as unknown as InsertImportProfile)
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Save failed')
     } finally {
@@ -309,7 +347,9 @@ function ImportPage() {
     setImportResult(null)
     try {
       const rows = preview.allRows.filter((_, i) => selectedIndices.has(i))
-      const result = await commitImportFn({ data: { rows, accountId, forceImport: true } })
+      const result = await commitImportFn({
+        data: { rows, accountId, forceImport: true },
+      })
       setImportResult(result)
       setPreview(null)
       setDuplicateIndices(new Set())
@@ -341,7 +381,9 @@ function ImportPage() {
   return (
     <div className="flex min-h-svh flex-col pb-9 font-mono">
       <div className="mx-auto w-full max-w-3xl px-4 py-12">
-        <p className="mb-1 text-xs tracking-widest text-emerald-500/70">IMPORT</p>
+        <p className="mb-1 text-xs tracking-widest text-emerald-500/70">
+          IMPORT
+        </p>
         <h1 className="mb-8 text-2xl font-bold text-[#d4d4d4]">Import CSV</h1>
 
         {/* ── saved profiles management ── always visible ── */}
@@ -350,7 +392,11 @@ function ImportPage() {
             <p className="text-xs text-[#555]">saved profiles</p>
             {mode !== 'new' && (
               <button
-                onClick={() => { setEditingId(null); setForm(EMPTY_FORM); setMode('new') }}
+                onClick={() => {
+                  setEditingId(null)
+                  setForm(EMPTY_FORM)
+                  setMode('new')
+                }}
                 className="text-xs text-[#555] transition-colors hover:text-emerald-400"
               >
                 + new profile
@@ -365,56 +411,62 @@ function ImportPage() {
               {profiles.map((p) => {
                 const acct = accounts.find((a) => a.id === p.accountId)
                 return (
-                <div
-                  key={p.id}
-                  className={`flex items-center gap-3 border px-3 py-2 text-xs transition-colors ${
-                    selectedId === p.id && mode === 'existing'
-                      ? 'border-[#2a2a2a] bg-[#0d0d0d] text-emerald-400'
-                      : 'border-transparent text-[#666]'
-                  }`}
-                >
-                  <button
-                    className="min-w-0 flex-1 text-left"
-                    onClick={() => { setMode('existing'); handleSelectProfile(p.id) }}
-                  >
-                    <span className="block truncate font-medium">
-                      {acct ? `${acct.icon} ${acct.name}` : `account #${p.accountId}`}
-                    </span>
-                    <span className="text-[10px] text-[#444]">
-                      {p.colDate} · {p.colAmount} · {p.colDescription}
-                      {p.delimiter !== ',' ? ` · delim "${p.delimiter}"` : ''}
-                    </span>
-                  </button>
-
-                  <button
-                    onClick={() => handleEditProfile(p)}
-                    className="shrink-0 text-[#444] transition-colors hover:text-[#aaa]"
-                  >
-                    edit
-                  </button>
-
-                  <button
-                    onClick={() => handleDeleteProfile(p.id)}
-                    disabled={deleting && confirmDeleteId === p.id}
-                    className={`shrink-0 transition-colors ${
-                      confirmDeleteId === p.id
-                        ? 'text-red-400 hover:text-red-300'
-                        : 'text-[#444] hover:text-red-400'
+                  <div
+                    key={p.id}
+                    className={`flex items-center gap-3 border px-3 py-2 text-xs transition-colors ${
+                      selectedId === p.id && mode === 'existing'
+                        ? 'border-[#2a2a2a] bg-[#0d0d0d] text-emerald-400'
+                        : 'border-transparent text-[#666]'
                     }`}
                   >
-                    {confirmDeleteId === p.id ? 'confirm?' : 'delete'}
-                  </button>
-
-                  {confirmDeleteId === p.id && (
                     <button
-                      onClick={() => setConfirmDeleteId(null)}
-                      className="shrink-0 text-[#444] transition-colors hover:text-[#888]"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={() => {
+                        setMode('existing')
+                        handleSelectProfile(p.id)
+                      }}
                     >
-                      cancel
+                      <span className="block truncate font-medium">
+                        {acct
+                          ? `${acct.icon} ${acct.name}`
+                          : `account #${p.accountId}`}
+                      </span>
+                      <span className="text-[10px] text-[#444]">
+                        {p.colDate} · {p.colAmount} · {p.colDescription}
+                        {p.delimiter !== ',' ? ` · delim "${p.delimiter}"` : ''}
+                      </span>
                     </button>
-                  )}
-                </div>
-              )})}
+
+                    <button
+                      onClick={() => handleEditProfile(p)}
+                      className="shrink-0 text-[#444] transition-colors hover:text-[#aaa]"
+                    >
+                      edit
+                    </button>
+
+                    <button
+                      onClick={() => handleDeleteProfile(p.id)}
+                      disabled={deleting && confirmDeleteId === p.id}
+                      className={`shrink-0 transition-colors ${
+                        confirmDeleteId === p.id
+                          ? 'text-red-400 hover:text-red-300'
+                          : 'text-[#444] hover:text-red-400'
+                      }`}
+                    >
+                      {confirmDeleteId === p.id ? 'confirm?' : 'delete'}
+                    </button>
+
+                    {confirmDeleteId === p.id && (
+                      <button
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="shrink-0 text-[#444] transition-colors hover:text-[#888]"
+                      >
+                        cancel
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
@@ -427,7 +479,10 @@ function ImportPage() {
                 {editingId !== null ? 'editing profile' : 'new profile'}
               </p>
               {editingId !== null && (
-                <button onClick={handleCancelEdit} className="text-xs text-[#444] hover:text-[#888]">
+                <button
+                  onClick={handleCancelEdit}
+                  className="text-xs text-[#444] hover:text-[#888]"
+                >
                   cancel
                 </button>
               )}
@@ -445,7 +500,11 @@ function ImportPage() {
                   </SelectTrigger>
                   <SelectContent className="border-[#2a2a2a] bg-[#0a0a0a] font-mono text-[#d4d4d4]">
                     {accounts.map((a) => (
-                      <SelectItem key={a.id} value={a.id.toString()} className="focus:bg-[#1a1a1a] focus:text-emerald-400">
+                      <SelectItem
+                        key={a.id}
+                        value={a.id.toString()}
+                        className="focus:bg-[#1a1a1a] focus:text-emerald-400"
+                      >
                         {a.icon} {a.name}
                       </SelectItem>
                     ))}
@@ -487,14 +546,22 @@ function ImportPage() {
                 <Label className="text-xs text-[#555]">Date format</Label>
                 <Select
                   value={form.dateFormat}
-                  onValueChange={(v) => setField('dateFormat')(v as InsertImportProfile['dateFormat'])}
+                  onValueChange={(v) =>
+                    setField('dateFormat')(
+                      v as InsertImportProfile['dateFormat'],
+                    )
+                  }
                 >
                   <SelectTrigger className="border-[#2a2a2a] bg-[#0a0a0a] text-[#d4d4d4] focus:ring-emerald-500/40">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="border-[#2a2a2a] bg-[#0a0a0a] font-mono text-[#d4d4d4]">
                     {knownDateFormats.map((f) => (
-                      <SelectItem key={f} value={f} className="focus:bg-[#1a1a1a] focus:text-emerald-400">
+                      <SelectItem
+                        key={f}
+                        value={f}
+                        className="focus:bg-[#1a1a1a] focus:text-emerald-400"
+                      >
                         {f}
                       </SelectItem>
                     ))}
@@ -519,7 +586,10 @@ function ImportPage() {
                   onChange={(e) => setField('amountNegate')(e.target.checked)}
                   className="accent-emerald-500"
                 />
-                <Label htmlFor="negate" className="cursor-pointer text-xs text-[#555]">
+                <Label
+                  htmlFor="negate"
+                  className="cursor-pointer text-xs text-[#555]"
+                >
                   negate amounts
                 </Label>
               </div>
@@ -528,18 +598,30 @@ function ImportPage() {
             {/* optional: type column */}
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Type column <span className="text-[#444]">(optional)</span></Label>
+                <Label className="text-xs text-[#555]">
+                  Type column <span className="text-[#444]">(optional)</span>
+                </Label>
                 <ColSelect
-                  options={[{ label: '— none —', value: '__none__' }, ...headerOptions]}
+                  options={[
+                    { label: '— none —', value: '__none__' },
+                    ...headerOptions,
+                  ]}
                   value={form.colType ?? '__none__'}
-                  onChange={(v) => setField('colType')(v === '__none__' ? null : v)}
+                  onChange={(v) =>
+                    setField('colType')(v === '__none__' ? null : v)
+                  }
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Expense value <span className="text-[#444]">(in type col)</span></Label>
+                <Label className="text-xs text-[#555]">
+                  Expense value{' '}
+                  <span className="text-[#444]">(in type col)</span>
+                </Label>
                 <Input
                   value={form.typeExpenseValue ?? ''}
-                  onChange={(e) => setField('typeExpenseValue')(e.target.value || null)}
+                  onChange={(e) =>
+                    setField('typeExpenseValue')(e.target.value || null)
+                  }
                   placeholder="e.g. Débito"
                   className="border-[#2a2a2a] bg-[#0a0a0a] text-[#d4d4d4] placeholder:text-[#333] focus-visible:ring-emerald-500/40"
                 />
@@ -548,7 +630,9 @@ function ImportPage() {
                 <Label className="text-xs text-[#555]">Skip if type is</Label>
                 <Input
                   value={form.typeExcludeValues ?? ''}
-                  onChange={(e) => setField('typeExcludeValues')(e.target.value || null)}
+                  onChange={(e) =>
+                    setField('typeExcludeValues')(e.target.value || null)
+                  }
                   placeholder="referral_cashback,fee"
                   className="border-[#2a2a2a] bg-[#0a0a0a] text-[#d4d4d4] placeholder:text-[#333] focus-visible:ring-emerald-500/40"
                 />
@@ -558,27 +642,40 @@ function ImportPage() {
             {/* optional: status column */}
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Status column <span className="text-[#444]">(optional)</span></Label>
+                <Label className="text-xs text-[#555]">
+                  Status column <span className="text-[#444]">(optional)</span>
+                </Label>
                 <ColSelect
-                  options={[{ label: '— none —', value: '__none__' }, ...headerOptions]}
+                  options={[
+                    { label: '— none —', value: '__none__' },
+                    ...headerOptions,
+                  ]}
                   value={form.colStatus ?? '__none__'}
-                  onChange={(v) => setField('colStatus')(v === '__none__' ? null : v)}
+                  onChange={(v) =>
+                    setField('colStatus')(v === '__none__' ? null : v)
+                  }
                 />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs text-[#555]">Skip if status is</Label>
                 <Input
                   value={form.statusExcludeValues ?? ''}
-                  onChange={(e) => setField('statusExcludeValues')(e.target.value || null)}
+                  onChange={(e) =>
+                    setField('statusExcludeValues')(e.target.value || null)
+                  }
                   placeholder="pending,cancelled"
                   className="border-[#2a2a2a] bg-[#0a0a0a] text-[#d4d4d4] placeholder:text-[#333] focus-visible:ring-emerald-500/40"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Only import if status is</Label>
+                <Label className="text-xs text-[#555]">
+                  Only import if status is
+                </Label>
                 <Input
                   value={form.statusIncludeValues ?? ''}
-                  onChange={(e) => setField('statusIncludeValues')(e.target.value || null)}
+                  onChange={(e) =>
+                    setField('statusIncludeValues')(e.target.value || null)
+                  }
                   placeholder="cleared,settled"
                   className="border-[#2a2a2a] bg-[#0a0a0a] text-[#d4d4d4] placeholder:text-[#333] focus-visible:ring-emerald-500/40"
                 />
@@ -588,27 +685,51 @@ function ImportPage() {
             {/* optional: original amount + currency + category */}
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Original amount column <span className="text-[#444]">(optional)</span></Label>
+                <Label className="text-xs text-[#555]">
+                  Original amount column{' '}
+                  <span className="text-[#444]">(optional)</span>
+                </Label>
                 <ColSelect
-                  options={[{ label: '— none —', value: '__none__' }, ...headerOptions]}
+                  options={[
+                    { label: '— none —', value: '__none__' },
+                    ...headerOptions,
+                  ]}
                   value={form.colOriginalAmount ?? '__none__'}
-                  onChange={(v) => setField('colOriginalAmount')(v === '__none__' ? null : v)}
+                  onChange={(v) =>
+                    setField('colOriginalAmount')(v === '__none__' ? null : v)
+                  }
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Original currency column <span className="text-[#444]">(optional)</span></Label>
+                <Label className="text-xs text-[#555]">
+                  Original currency column{' '}
+                  <span className="text-[#444]">(optional)</span>
+                </Label>
                 <ColSelect
-                  options={[{ label: '— none —', value: '__none__' }, ...headerOptions]}
+                  options={[
+                    { label: '— none —', value: '__none__' },
+                    ...headerOptions,
+                  ]}
                   value={form.colOriginalCurrency ?? '__none__'}
-                  onChange={(v) => setField('colOriginalCurrency')(v === '__none__' ? null : v)}
+                  onChange={(v) =>
+                    setField('colOriginalCurrency')(v === '__none__' ? null : v)
+                  }
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#555]">Category column <span className="text-[#444]">(optional)</span></Label>
+                <Label className="text-xs text-[#555]">
+                  Category column{' '}
+                  <span className="text-[#444]">(optional)</span>
+                </Label>
                 <ColSelect
-                  options={[{ label: '— none —', value: '__none__' }, ...headerOptions]}
+                  options={[
+                    { label: '— none —', value: '__none__' },
+                    ...headerOptions,
+                  ]}
                   value={form.colCategory ?? '__none__'}
-                  onChange={(v) => setField('colCategory')(v === '__none__' ? null : v)}
+                  onChange={(v) =>
+                    setField('colCategory')(v === '__none__' ? null : v)
+                  }
                 />
               </div>
             </div>
@@ -629,7 +750,11 @@ function ImportPage() {
                 disabled={!formReady || saving}
                 className="bg-emerald-600 text-black hover:bg-emerald-500 disabled:opacity-40"
               >
-                {saving ? 'saving…' : editingId !== null ? 'update & preview' : 'save & preview'}
+                {saving
+                  ? 'saving…'
+                  : editingId !== null
+                    ? 'update & preview'
+                    : 'save & preview'}
               </Button>
             </div>
           </div>
@@ -643,19 +768,25 @@ function ImportPage() {
 
         {detecting && (
           <p className="mt-4 text-xs text-[#555]">
-            detecting columns in <span className="text-emerald-500">{fileName}</span>…
+            detecting columns in{' '}
+            <span className="text-emerald-500">{fileName}</span>…
           </p>
         )}
-        {detectError && <p className="mt-4 text-xs text-red-400">{detectError}</p>}
+        {detectError && (
+          <p className="mt-4 text-xs text-red-400">{detectError}</p>
+        )}
 
         {/* detected columns + profile picker (file loaded, existing mode) */}
         {headers.length > 0 && mode === 'existing' && (
           <div className="mt-6">
             <p className="mb-4 text-xs text-[#555]">
-              detected: <span className="text-[#888]">{headers.join(', ')}</span>
+              detected:{' '}
+              <span className="text-[#888]">{headers.join(', ')}</span>
             </p>
             {profiles.length === 0 && (
-              <p className="text-xs text-[#444]">create a profile above to start importing</p>
+              <p className="text-xs text-[#444]">
+                create a profile above to start importing
+              </p>
             )}
           </div>
         )}
@@ -663,7 +794,8 @@ function ImportPage() {
         {/* ── preview ── */}
         {previewing && (
           <p className="mt-8 text-xs text-[#555]">
-            parsing <span className="animate-pulse text-emerald-500">{fileName}</span>…
+            parsing{' '}
+            <span className="animate-pulse text-emerald-500">{fileName}</span>…
           </p>
         )}
 
@@ -681,14 +813,22 @@ function ImportPage() {
               <div className="flex items-center gap-3 text-xs">
                 <button
                   onClick={() => setRowFilter('all')}
-                  className={rowFilter === 'all' ? 'text-emerald-400' : 'text-[#444] hover:text-[#888]'}
+                  className={
+                    rowFilter === 'all'
+                      ? 'text-emerald-400'
+                      : 'text-[#444] hover:text-[#888]'
+                  }
                 >
                   all ({preview.total})
                 </button>
                 {(checking || duplicateIndices.size > 0) && (
                   <button
                     onClick={() => setRowFilter('duplicates')}
-                    className={rowFilter === 'duplicates' ? 'text-amber-400' : 'text-[#444] hover:text-amber-500'}
+                    className={
+                      rowFilter === 'duplicates'
+                        ? 'text-amber-400'
+                        : 'text-[#444] hover:text-amber-500'
+                    }
                   >
                     {checking ? (
                       <span className="animate-pulse">duplicates…</span>
@@ -698,40 +838,67 @@ function ImportPage() {
                   </button>
                 )}
                 {preview.errorCount > 0 && (
-                  <span className="text-red-400">{preview.errorCount} errors</span>
+                  <span className="text-red-400">
+                    {preview.errorCount} errors
+                  </span>
                 )}
               </div>
               <div className="flex gap-3 text-[10px] text-[#444]">
-                <button onClick={selectAll} className="hover:text-emerald-400">select all</button>
+                <button onClick={selectAll} className="hover:text-emerald-400">
+                  select all
+                </button>
                 {duplicateIndices.size > 0 && (
-                  <button onClick={selectNonDuplicates} className="hover:text-amber-400">skip duplicates</button>
+                  <button
+                    onClick={selectNonDuplicates}
+                    className="hover:text-amber-400"
+                  >
+                    skip duplicates
+                  </button>
                 )}
-                <button onClick={selectNone} className="hover:text-red-400">select none</button>
+                <button onClick={selectNone} className="hover:text-red-400">
+                  select none
+                </button>
               </div>
             </div>
 
             {/* ── row table ── */}
             {(() => {
-              const hasOriginal = preview.allRows.some((r) => r.originalAmount != null)
-              const hasStatus = preview.allRows.some((r) => r.bankStatus != null)
+              const hasOriginal = preview.allRows.some(
+                (r) => r.originalAmount != null,
+              )
+              const hasStatus = preview.allRows.some(
+                (r) => r.bankStatus != null,
+              )
               const visibleRows = preview.allRows
                 .map((row, i) => ({ row, i }))
-                .filter(({ i }) => rowFilter === 'all' || duplicateIndices.has(i))
+                .filter(
+                  ({ i }) => rowFilter === 'all' || duplicateIndices.has(i),
+                )
               return (
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-[#1e1e1e]">
                         <th className="w-6 pb-2 pr-3" />
-                        <th className="pb-2 pr-6 text-left font-normal text-[#555]">date</th>
-                        <th className="pb-2 pr-6 text-right font-normal text-[#555]">amount</th>
+                        <th className="pb-2 pr-6 text-left font-normal text-[#555]">
+                          date
+                        </th>
+                        <th className="pb-2 pr-6 text-right font-normal text-[#555]">
+                          amount
+                        </th>
                         {hasOriginal && (
-                          <th className="pb-2 pr-6 text-right font-normal text-[#555]">original</th>
+                          <th className="pb-2 pr-6 text-right font-normal text-[#555]">
+                            original
+                          </th>
                         )}
                         {hasStatus && (
-                          <th className="pb-2 pr-6 text-left font-normal text-[#555]">status</th>
+                          <th className="pb-2 pr-6 text-left font-normal text-[#555]">
+                            status
+                          </th>
                         )}
-                        <th className="pb-2 text-left font-normal text-[#555]">description</th>
+                        <th className="pb-2 text-left font-normal text-[#555]">
+                          description
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -748,8 +915,8 @@ function ImportPage() {
                                   ? 'border-amber-900/20 bg-amber-950/10'
                                   : 'border-amber-900/10 bg-amber-950/5 opacity-50'
                                 : isSelected
-                                ? 'border-[#111]'
-                                : 'border-[#111] opacity-30'
+                                  ? 'border-[#111]'
+                                  : 'border-[#111] opacity-30'
                             }`}
                           >
                             <td className="py-1.5 pr-3">
@@ -758,15 +925,24 @@ function ImportPage() {
                                 checked={isSelected}
                                 onChange={() => toggleRow(i)}
                                 onClick={(e) => e.stopPropagation()}
-                                className={isDup ? 'accent-amber-500' : 'accent-emerald-500'}
+                                className={
+                                  isDup
+                                    ? 'accent-amber-500'
+                                    : 'accent-emerald-500'
+                                }
                               />
                             </td>
-                            <td className="py-1.5 pr-6 tabular-nums text-[#888]">{row.date}</td>
+                            <td className="py-1.5 pr-6 tabular-nums text-[#888]">
+                              {row.date}
+                            </td>
                             <td
                               className="py-1.5 pr-6 text-right tabular-nums"
-                              style={{ color: row.amount < 0 ? '#f87171' : '#34d399' }}
+                              style={{
+                                color: row.amount < 0 ? '#f87171' : '#34d399',
+                              }}
                             >
-                              {row.amount < 0 ? '-' : '+'}{Math.abs(row.amount).toFixed(2)}
+                              {row.amount < 0 ? '-' : '+'}
+                              {Math.abs(row.amount).toFixed(2)}
                             </td>
                             {hasOriginal && (
                               <td className="py-1.5 pr-6 text-right tabular-nums text-[#666]">
@@ -776,13 +952,21 @@ function ImportPage() {
                               </td>
                             )}
                             {hasStatus && (
-                              <td className="py-1.5 pr-6 text-[#666]">{row.bankStatus ?? '—'}</td>
+                              <td className="py-1.5 pr-6 text-[#666]">
+                                {row.bankStatus ?? '—'}
+                              </td>
                             )}
                             <td className="max-w-xs py-1.5 text-[#d4d4d4]">
-                              <span className="truncate block">{row.description}</span>
+                              <span className="truncate block">
+                                {row.description}
+                              </span>
                               {isDup && (
-                                <span className={`text-[10px] ${isSelected ? 'text-amber-400' : 'text-amber-700'}`}>
-                                  {isSelected ? 'duplicate — importing anyway' : 'duplicate — will skip'}
+                                <span
+                                  className={`text-[10px] ${isSelected ? 'text-amber-400' : 'text-amber-700'}`}
+                                >
+                                  {isSelected
+                                    ? 'duplicate — importing anyway'
+                                    : 'duplicate — will skip'}
                                 </span>
                               )}
                             </td>
@@ -791,18 +975,26 @@ function ImportPage() {
                       })}
                     </tbody>
                   </table>
-                  {visibleRows.length === 0 && rowFilter === 'duplicates' && !checking && (
-                    <p className="py-6 text-center text-xs text-[#444]">no duplicates found</p>
-                  )}
+                  {visibleRows.length === 0 &&
+                    rowFilter === 'duplicates' &&
+                    !checking && (
+                      <p className="py-6 text-center text-xs text-[#444]">
+                        no duplicates found
+                      </p>
+                    )}
                 </div>
               )
             })()}
 
             {preview.errors.length > 0 && (
               <div className="mt-4 border border-red-900/30 bg-red-950/10 p-3">
-                <p className="mb-2 text-xs font-bold text-red-400">Parse errors</p>
+                <p className="mb-2 text-xs font-bold text-red-400">
+                  Parse errors
+                </p>
                 {preview.errors.map((e) => (
-                  <p key={e.line} className="text-xs text-red-400/70">line {e.line}: {e.message}</p>
+                  <p key={e.line} className="text-xs text-red-400/70">
+                    line {e.line}: {e.message}
+                  </p>
                 ))}
               </div>
             )}
@@ -819,7 +1011,11 @@ function ImportPage() {
                   </SelectTrigger>
                   <SelectContent className="border-[#2a2a2a] bg-[#0a0a0a] font-mono text-[#d4d4d4]">
                     {accounts.map((a) => (
-                      <SelectItem key={a.id} value={a.id.toString()} className="text-xs focus:bg-[#1a1a1a] focus:text-emerald-400">
+                      <SelectItem
+                        key={a.id}
+                        value={a.id.toString()}
+                        className="text-xs focus:bg-[#1a1a1a] focus:text-emerald-400"
+                      >
                         {a.icon} {a.name}
                       </SelectItem>
                     ))}
@@ -828,15 +1024,24 @@ function ImportPage() {
               </div>
               <Button
                 onClick={handleCommitImport}
-                disabled={!accountId || importing || checking || selectedIndices.size === 0}
+                disabled={
+                  !accountId ||
+                  importing ||
+                  checking ||
+                  selectedIndices.size === 0
+                }
                 className="bg-emerald-600 text-black hover:bg-emerald-500 disabled:opacity-40"
               >
-                {importing ? 'importing…' : `import ${selectedIndices.size} rows →`}
+                {importing
+                  ? 'importing…'
+                  : `import ${selectedIndices.size} rows →`}
               </Button>
             </div>
 
             {importError && (
-              <p className="mt-3 text-right text-xs text-red-400">{importError}</p>
+              <p className="mt-3 text-right text-xs text-red-400">
+                {importError}
+              </p>
             )}
           </div>
         )}
@@ -846,32 +1051,51 @@ function ImportPage() {
             <div className="px-4 py-3">
               <p className="mb-1 font-bold text-emerald-400">Import complete</p>
               <p className="text-[#888]">
-                <span className="text-emerald-400">{importResult.imported}</span> imported
+                <span className="text-emerald-400">
+                  {importResult.imported}
+                </span>{' '}
+                imported
                 {importResult.skipped > 0 && (
                   <button
                     onClick={() => setSkippedCollapsed((c) => !c)}
                     className="ml-2 text-amber-500 hover:text-amber-400"
                   >
-                    · {importResult.skipped} skipped {skippedCollapsed ? '▸' : '▾'}
+                    · {importResult.skipped} skipped{' '}
+                    {skippedCollapsed ? '▸' : '▾'}
                   </button>
                 )}
                 {importResult.failed > 0 && (
-                  <span> · <span className="text-red-400">{importResult.failed}</span> failed</span>
+                  <span>
+                    {' '}
+                    ·{' '}
+                    <span className="text-red-400">
+                      {importResult.failed}
+                    </span>{' '}
+                    failed
+                  </span>
                 )}
               </p>
             </div>
             {importResult.skipped > 0 && !skippedCollapsed && (
               <div className="border-t border-emerald-900/30 px-4 pb-3 pt-2 space-y-px">
                 {importResult.skippedRows.map((row, i) => (
-                  <div key={`${row.date}-${row.description}-${i}`} className="flex gap-4 text-amber-500/50">
-                    <span className="w-20 shrink-0 tabular-nums">{row.date}</span>
+                  <div
+                    key={`${row.date}-${row.description}-${i}`}
+                    className="flex gap-4 text-amber-500/50"
+                  >
+                    <span className="w-20 shrink-0 tabular-nums">
+                      {row.date}
+                    </span>
                     <span
                       className="w-20 shrink-0 text-right tabular-nums"
                       style={{ color: row.amount < 0 ? '#7f4040' : '#3d6b52' }}
                     >
-                      {row.amount < 0 ? '-' : '+'}{Math.abs(row.amount).toFixed(2)}
+                      {row.amount < 0 ? '-' : '+'}
+                      {Math.abs(row.amount).toFixed(2)}
                     </span>
-                    <span className="truncate text-[#555]">{row.description}</span>
+                    <span className="truncate text-[#555]">
+                      {row.description}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -901,7 +1125,11 @@ function ColSelect({
       </SelectTrigger>
       <SelectContent className="border-[#2a2a2a] bg-[#0a0a0a] font-mono text-[#d4d4d4]">
         {options.map((o) => (
-          <SelectItem key={o.value} value={o.value} className="focus:bg-[#1a1a1a] focus:text-emerald-400">
+          <SelectItem
+            key={o.value}
+            value={o.value}
+            className="focus:bg-[#1a1a1a] focus:text-emerald-400"
+          >
             {o.label}
           </SelectItem>
         ))}

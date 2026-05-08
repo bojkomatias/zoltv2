@@ -170,17 +170,26 @@ export const parseCsvContent = (
   const typeIdx = p.colType ? idxOf(p.colType) : -1
   const statusIdx = p.colStatus ? idxOf(p.colStatus) : -1
   const excludedTypes = p.typeExcludeValues
-    ? p.typeExcludeValues.split(',').map((s) => s.toLowerCase().trim()).filter(Boolean)
+    ? p.typeExcludeValues
+        .split(',')
+        .map((s) => s.toLowerCase().trim())
+        .filter(Boolean)
     : []
   const origAmtIdx = p.colOriginalAmount ? idxOf(p.colOriginalAmount) : -1
   const origCurIdx = p.colOriginalCurrency ? idxOf(p.colOriginalCurrency) : -1
   const catNameIdx = p.colCategory ? idxOf(p.colCategory) : -1
 
   const excludedStatuses = p.statusExcludeValues
-    ? p.statusExcludeValues.split(',').map((s) => s.toLowerCase().trim()).filter(Boolean)
+    ? p.statusExcludeValues
+        .split(',')
+        .map((s) => s.toLowerCase().trim())
+        .filter(Boolean)
     : []
   const includedStatuses = p.statusIncludeValues
-    ? p.statusIncludeValues.split(',').map((s) => s.toLowerCase().trim()).filter(Boolean)
+    ? p.statusIncludeValues
+        .split(',')
+        .map((s) => s.toLowerCase().trim())
+        .filter(Boolean)
     : []
 
   if (dateIdx === -1 || amtIdx === -1 || descIdx === -1) {
@@ -205,8 +214,10 @@ export const parseCsvContent = (
     // Status filtering
     if (statusIdx !== -1) {
       const rawStatus = cols[statusIdx]?.toLowerCase().trim() ?? ''
-      if (excludedStatuses.length > 0 && excludedStatuses.includes(rawStatus)) continue
-      if (includedStatuses.length > 0 && !includedStatuses.includes(rawStatus)) continue
+      if (excludedStatuses.length > 0 && excludedStatuses.includes(rawStatus))
+        continue
+      if (includedStatuses.length > 0 && !includedStatuses.includes(rawStatus))
+        continue
     }
 
     const rawDate = cols[dateIdx]
@@ -227,8 +238,11 @@ export const parseCsvContent = (
 
       if (p.colType && typeIdx !== -1) {
         const rawType = cols[typeIdx]?.toLowerCase().trim() ?? ''
-        if (excludedTypes.length > 0 && excludedTypes.includes(rawType)) continue
-        const expenseVal = (p.typeExpenseValue ?? 'expense').toLowerCase().trim()
+        if (excludedTypes.length > 0 && excludedTypes.includes(rawType))
+          continue
+        const expenseVal = (p.typeExpenseValue ?? 'expense')
+          .toLowerCase()
+          .trim()
         amount = rawType === expenseVal ? -Math.abs(amount) : Math.abs(amount)
       } else if (p.amountNegate) {
         if (amount > 0) amount = -amount
@@ -243,9 +257,17 @@ export const parseCsvContent = (
         amount,
         description: rawDesc,
         originalAmount: rawOrigAmt ? parseAmount(rawOrigAmt) : undefined,
-        originalCurrency: rawOrigCur ? rawOrigCur.trim().replace(/^["']|["']$/g, '') : undefined,
-        bankStatus: statusIdx !== -1 ? (cols[statusIdx]?.trim().replace(/^["']|["']$/g, '') ?? undefined) : undefined,
-        categoryName: catNameIdx !== -1 ? (cols[catNameIdx]?.trim().replace(/^["']|["']$/g, '') || undefined) : undefined,
+        originalCurrency: rawOrigCur
+          ? rawOrigCur.trim().replace(/^["']|["']$/g, '')
+          : undefined,
+        bankStatus:
+          statusIdx !== -1
+            ? (cols[statusIdx]?.trim().replace(/^["']|["']$/g, '') ?? undefined)
+            : undefined,
+        categoryName:
+          catNameIdx !== -1
+            ? cols[catNameIdx]?.trim().replace(/^["']|["']$/g, '') || undefined
+            : undefined,
         rawTimestamp: rawDate.trim().replace(/^["']|["']$/g, '') || undefined,
       })
 
@@ -284,10 +306,17 @@ export const importCsv = (
   const { rows, errors: parseErrors } = parseCsv(filePath, profile)
 
   if (rows.length === 0) {
-    return { imported: 0, skipped: 0, failed: 0, errors: [], skippedRows: [], parseErrors }
+    return {
+      imported: 0,
+      skipped: 0,
+      failed: 0,
+      errors: [],
+      skippedRows: [],
+      parseErrors,
+    }
   }
 
-  const result = importTransactions(db, { rows, accountId })
+  const result = importTransactions(db, { rows, accountId, forceImport: false })
   return { ...result, parseErrors }
 }
 
@@ -325,7 +354,11 @@ export const saveImportProfile = (db: Db, input: InsertImportProfile) => {
     .get()
 }
 
-export const updateImportProfile = (db: Db, id: number, input: InsertImportProfile) => {
+export const updateImportProfile = (
+  db: Db,
+  id: number,
+  input: InsertImportProfile,
+) => {
   const data = insertImportProfileSchema.parse(input)
   return db
     .update(importProfiles)
@@ -339,7 +372,11 @@ export const getAllImportProfiles = (db: Db) =>
   db.select().from(importProfiles).orderBy(importProfiles.accountId).all()
 
 export const getImportProfileByAccountId = (db: Db, accountId: number) =>
-  db.select().from(importProfiles).where(eq(importProfiles.accountId, accountId)).get()
+  db
+    .select()
+    .from(importProfiles)
+    .where(eq(importProfiles.accountId, accountId))
+    .get()
 
 export const deleteImportProfile = (db: Db, id: number) =>
   db.delete(importProfiles).where(eq(importProfiles.id, id)).returning().get()

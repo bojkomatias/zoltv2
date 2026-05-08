@@ -166,7 +166,10 @@ export const categorizationRules = sqliteTable(
 
 export const importProfiles = sqliteTable('import_profiles', {
   id: integer('id').primaryKey({ autoIncrement: true }),
-  accountId: integer('account_id').notNull().unique().references(() => accounts.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id')
+    .notNull()
+    .unique()
+    .references(() => accounts.id, { onDelete: 'cascade' }),
   colDate: text('col_date').notNull().default('date'),
   colAmount: text('col_amount').notNull().default('amount'),
   colDescription: text('col_description').notNull().default('description'),
