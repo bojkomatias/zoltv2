@@ -6,6 +6,7 @@ import {
   getAnalyticsSummary,
   getAnalyticsTimeSeries,
   getAnalyticsCategoryBreakdown,
+  getMonthlyBreakdown,
 } from '#/models/transactions'
 import { checkDuplicates, editTransaction } from '#/services/transactions'
 import { getDb } from '#/db'
@@ -32,3 +33,10 @@ export const checkDuplicatesFn = createServerFn({ method: 'POST' })
 export const updateTransactionCategoryFn = createServerFn({ method: 'POST' })
   .inputValidator(z.object({ id: z.number().int().positive(), categoryId: z.number().int().positive() }))
   .handler(({ data }) => editTransaction(getDb(), data.id, { categoryId: data.categoryId }))
+
+export const getMonthlyBreakdownFn = createServerFn({ method: 'POST' })
+  .inputValidator(z.object({
+    accountId: z.number().int().positive().nullish(),
+    categoryIds: z.array(z.number().int().positive()).nullish(),
+  }))
+  .handler(({ data }) => getMonthlyBreakdown(getDb(), data))

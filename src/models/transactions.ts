@@ -309,3 +309,38 @@ export const getAnalyticsCategoryBreakdown = (db: Db, f: AnalyticsFilter): Categ
   const grand = rows.reduce((s, r) => s + r.total, 0) || 1
   return rows.map((r) => ({ ...r, pct: Math.round((r.total / grand) * 100) }))
 }
+
+export interface MonthlyBreakdownRow {
+  month: string
+  income: number
+  expense: number
+  net: number
+}
+
+export const getMonthlyBreakdown = (
+  db: Db,
+  f: Pick<AnalyticsFilter, 'accountId' | 'categoryIds'>,
+  months = 12,
+): MonthlyBreakdownRow[] => {
+  const parts: ReturnType<typeof sql>[] = [
+    sql`${transactions.date} >= date('now', ${`-${months} months`})`,
+  ]
+  if (f.accountId)
+    parts.push(sql`(${transactions.fromAccountId} = ${f.accountId} OR ${transactions.toAccountId} = ${f.accountId})`)
+  if (f.categoryIds?.length)
+    parts.push(sql`${transactions.categoryId} IN (${sql.join(f.categoryIds.map((id) => sql`${id}`), sql`, `)})`)
+  const where = sql`WHERE ${sql.join(parts, sql` AND `)}`
+
+  return db.all<MonthlyBreakdownRow>(sql`
+    SELECT
+      strftime('%Y-%m', date)                                                     AS month,
+      COALESCE(SUM(CASE WHEN type = 'income'  THEN amount ELSE 0 END), 0)        AS income,
+      COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0)        AS expense,
+      COALESCE(SUM(CASE WHEN type = 'income'  THEN  amount
+                        WHEN type = 'expense' THEN -amount ELSE 0 END), 0)       AS net
+    FROM ${transactions}
+    ${where}
+    GROUP BY month
+    ORDER BY month ASC
+  `)
+}

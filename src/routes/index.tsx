@@ -8,6 +8,7 @@ import { addRuleFn } from '#/server/categorizer'
 import { DateRangePicker } from '#/components/ui/date-range-picker'
 import { CategoryMultiSelect } from '#/components/ui/category-multiselect'
 import { AnalyticsPanel } from '#/components/analytics-panel'
+import { MonthlyBreakdownPanel } from '#/components/monthly-breakdown'
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover'
 import {
   Command,
@@ -300,6 +301,9 @@ function TransactionPanel({
           </p>
         )}
       </div>
+
+      {/* ── monthly breakdown ── */}
+      <MonthlyBreakdownPanel accountId={accountId} categoryIds={categoryIds} />
     </div>
   )
 }
