@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { z } from 'zod'
 import { transactionFilterSchema, importBatchSchema, analyticsFilterSchema } from '#/models/schemas'
 import {
   getTransactions,
@@ -6,7 +7,7 @@ import {
   getAnalyticsTimeSeries,
   getAnalyticsCategoryBreakdown,
 } from '#/models/transactions'
-import { checkDuplicates } from '#/services/transactions'
+import { checkDuplicates, editTransaction } from '#/services/transactions'
 import { getDb } from '#/db'
 
 export const getTransactionsFn = createServerFn({ method: 'POST' })
@@ -27,3 +28,7 @@ export const getAnalyticsFn = createServerFn({ method: 'POST' })
 export const checkDuplicatesFn = createServerFn({ method: 'POST' })
   .inputValidator(importBatchSchema)
   .handler(({ data }) => checkDuplicates(getDb(), data.rows, data.accountId))
+
+export const updateTransactionCategoryFn = createServerFn({ method: 'POST' })
+  .inputValidator(z.object({ id: z.number().int().positive(), categoryId: z.number().int().positive() }))
+  .handler(({ data }) => editTransaction(getDb(), data.id, { categoryId: data.categoryId }))

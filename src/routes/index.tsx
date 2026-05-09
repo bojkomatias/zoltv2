@@ -1,11 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
+import { CheckIcon } from 'lucide-react'
 import { getAccountsFn } from '#/server/accounts'
-import { getTransactionsFn } from '#/server/transactions'
+import { getTransactionsFn, updateTransactionCategoryFn } from '#/server/transactions'
 import { getCategoriesFn } from '#/server/categories'
+import { addRuleFn } from '#/server/categorizer'
 import { DateRangePicker } from '#/components/ui/date-range-picker'
 import { CategoryMultiSelect } from '#/components/ui/category-multiselect'
 import { AnalyticsPanel } from '#/components/analytics-panel'
+import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '#/components/ui/command'
+import { cn } from '#/lib/utils'
 
 const PAGE_SIZE = 50
 
@@ -178,6 +190,16 @@ function TransactionPanel({
   const [loading, setLoading] = useState(false)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
+  const handleCategoryChange = useCallback((txId: number, cat: Category) => {
+    setRows((prev) =>
+      prev.map((r) =>
+        r.id === txId
+          ? { ...r, categoryId: cat.id, categoryName: cat.name, categoryIcon: cat.icon, categoryColor: cat.color }
+          : r,
+      ),
+    )
+  }, [])
+
   const loadMore = useCallback(async () => {
     if (loading || !hasMore) return
     setLoading(true)
@@ -257,7 +279,14 @@ function TransactionPanel({
         ) : (
           <div className="space-y-px">
             {rows.map((tx) => (
-              <TxRow key={tx.id} tx={tx} accountId={accountId} accounts={accounts} />
+              <TxRow
+                key={tx.id}
+                tx={tx}
+                accountId={accountId}
+                accounts={accounts}
+                categories={categories}
+                onCategoryChange={handleCategoryChange}
+              />
             ))}
           </div>
         )}
@@ -275,9 +304,112 @@ function TransactionPanel({
   )
 }
 
+// ── description → regex pattern ──────────────────────────────────────────────
+// Strip banking noise, keep merchant-identifying words, build lookahead regex
+// so "LIDL PURCHASE FEB 2026 REF#9912" and "LIDL STORE MAR 2026" both match.
+
+const NOISE_RE =
+  /\b(payment|transfer|purchase|transaction|debit|credit|card|pos|atm|ref|invoice|receipt|pagamento|transferencia|debito|compra|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b|\d{4}[-/]\d{2}[-/]\d{2}|\d{2}[-/]\d{2}([-/]\d{2,4})?|#?\d{5,}/gi
+
+function descriptionToRegexPattern(description: string): { pattern: string; isRegex: boolean } {
+  const cleaned = description.replace(NOISE_RE, ' ').replace(/[^\w\s]/g, ' ').replace(/\s+/g, ' ').trim()
+  const words = cleaned
+    .split(/\s+/)
+    .filter((w) => w.length >= 3)
+    .slice(0, 4)
+
+  if (words.length === 0) return { pattern: description, isRegex: false }
+
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (escaped.length === 1) return { pattern: escaped[0], isRegex: true }
+
+  // lookahead: matches if ALL words appear anywhere in the string, any order
+  return { pattern: escaped.map((w) => `(?=.*${w})`).join(''), isRegex: true }
+}
+
+// ── category picker ───────────────────────────────────────────────────────────
+
+function CategoryPicker({
+  tx,
+  categories,
+  onCategoryChange,
+}: {
+  tx: Tx
+  categories: Category[]
+  onCategoryChange: (txId: number, cat: Category) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState(false)
+
+  const handleSelect = async (cat: Category) => {
+    setOpen(false)
+    setPending(true)
+    try {
+      await updateTransactionCategoryFn({ data: { id: tx.id, categoryId: cat.id } })
+      const { pattern, isRegex } = descriptionToRegexPattern(tx.description)
+      await addRuleFn({ data: { pattern, categoryId: cat.id, isRegex, priority: 0 } })
+      onCategoryChange(tx.id, cat)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const label = tx.categoryName ? `${tx.categoryIcon} ${tx.categoryName}` : '—'
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          className={cn(
+            'w-32 truncate text-left text-xs text-[#444] transition-colors hover:text-[#888]',
+            pending && 'opacity-40',
+          )}
+          disabled={pending}
+        >
+          {label}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-56 border-[#2a2a2a] bg-[#0a0a0a] p-0 font-mono" align="start">
+        <Command className="bg-transparent">
+          <CommandInput
+            placeholder="search…"
+            className="h-8 border-b border-[#2a2a2a] text-xs text-[#888] placeholder:text-[#444]"
+          />
+          <CommandList>
+            <CommandEmpty className="py-4 text-center text-xs text-[#444]">no categories</CommandEmpty>
+            <CommandGroup>
+              {categories.map((cat) => (
+                <CommandItem
+                  key={cat.id}
+                  value={`${cat.name} ${cat.icon}`}
+                  onSelect={() => handleSelect(cat)}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 text-xs',
+                    cat.id === tx.categoryId ? 'text-emerald-400' : 'text-[#888]',
+                  )}
+                >
+                  <span>{cat.icon}</span>
+                  <span className="flex-1 truncate">{cat.name}</span>
+                  {cat.id === tx.categoryId && <CheckIcon className="h-3 w-3 shrink-0" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 // ── transaction row ───────────────────────────────────────────────────────────
 
-function TxRow({ tx, accountId, accounts }: { tx: Tx; accountId: number | null; accounts: Account[] }) {
+function TxRow({ tx, accountId, accounts, categories, onCategoryChange }: {
+  tx: Tx
+  accountId: number | null
+  accounts: Account[]
+  categories: Category[]
+  onCategoryChange: (txId: number, cat: Category) => void
+}) {
   let signed: number
   if (accountId !== null) {
     signed = tx.fromAccountId === accountId ? -tx.amount : tx.amount
@@ -299,9 +431,9 @@ function TxRow({ tx, accountId, accounts }: { tx: Tx; accountId: number | null; 
 
       <p className="w-40 shrink-0 truncate text-xs text-[#d4d4d4]">{tx.description}</p>
 
-      <p className="w-32 shrink-0 truncate text-xs text-[#444]">
-        {tx.categoryName ? `${tx.categoryIcon} ${tx.categoryName}` : '—'}
-      </p>
+      <div className="w-32 shrink-0">
+        <CategoryPicker tx={tx} categories={categories} onCategoryChange={onCategoryChange} />
+      </div>
 
       {accountLabel && (
         <p className="w-32 shrink-0 truncate text-[10px] text-[#333]">{accountLabel}</p>
